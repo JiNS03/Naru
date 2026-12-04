@@ -151,6 +151,27 @@
 
 ## 8. 남은 과제
 
+남은 작업은 코딩 에이전트에게 바로 맡길 수 있는 지시서로 정리해 두었다.
+
+- **[docs/tasks/README.md](docs/tasks/README.md)**: 사람이 할 일(H1~H7)과 에이전트 작업(T01~T10), 선행 관계, 권장 순서
+- **[AGENTS.md](AGENTS.md)**: 에이전트가 이 저장소에서 지킬 규칙 (빌드 명령, 보안 규칙, 커밋·PR 방식)
+
+에이전트에게 맡길 때는 이렇게 쓴다.
+
+```
+AGENTS.md 를 읽고, docs/tasks/T01-first-build.md 작업을 수행해.
+완료 기준을 모두 확인한 뒤 task/T01-first-build 브랜치로 PR을 열어.
+```
+
+| 순서 | 작업 | 누가 |
+| --- | --- | --- |
+| 1 | T01 첫 빌드 통과 | 에이전트 (Android SDK 필요) |
+| 2 | H3·H4 버스 API 활용신청과 실제 응답 저장, H5 시간표 CSV 정리 | 사람 |
+| 3 | T02 빌드 보안, T04 공휴일, T09 UI 다듬기 | 에이전트 (동시 진행 가능) |
+| 4 | T03 실제 시간표, T05 버스 응답 확정 | 에이전트 (사람 입력 필요) |
+| 5 | T06 정류장 검색 → T07 내 주변, T08 노선 상세 | 에이전트 |
+| 6 | T10 공개 전 점검 | 에이전트 + 사람 |
+
 ### 8.1 실제로 쓰기 전에 꼭 바꿔야 하는 데이터
 
 1. **지하철 시간표**: `app/src/main/assets/subway_line1.json` 은 **가짜 예시**다 (`isSample: true`, 앱 상단에 안내가 뜬다).
@@ -212,6 +233,8 @@ app/src/main/java/com/daejeontransit/app/
 app/src/main/assets/         subway_line1.json(예시), holidays.json
 proxy/                       Cloudflare Worker와 테스트
 tools/                       시간표 CSV → JSON 변환, 예시 시간표 생성
+docs/tasks/                  남은 작업 지시서 (에이전트 실행용)
+AGENTS.md, CLAUDE.md         코딩 에이전트 규칙
 ```
 
 ## 11. 참고 데이터
