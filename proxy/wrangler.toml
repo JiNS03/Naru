@@ -1,0 +1,13 @@
+name = "daejeon-transit-proxy"
+main = "src/index.js"
+compatibility_date = "2024-12-01"
+
+[vars]
+# 대전광역시_정류소별 도착정보 조회 (공공데이터포털 15157920)
+UPSTREAM_BASE = "https://apis.data.go.kr/6300000/arrive"
+# 오퍼레이션 경로는 활용신청 후 받는 '요청주소'를 보고 맞춘다.
+ARRIVE_OPERATION = "getArrInfoByStopID"
+
+# 비밀 값은 여기 적지 말고 아래 명령으로 넣는다.
+#   npx wrangler secret put SERVICE_KEY   (공공데이터포털 '일반 인증키(Decoding)')
+#   npx wrangler secret put APP_TOKEN     (앱 local.properties 의 proxy.appToken 과 같은 값)

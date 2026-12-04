@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">나루</string>
+    <string name="widget_label">나루 즐겨찾기</string>
+    <string name="widget_description">다음 도착과 나갈 시간을 보여 줘요</string>
+    <string name="channel_last_train">막차 알림</string>
+</resources>

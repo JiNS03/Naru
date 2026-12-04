@@ -1,0 +1,56 @@
+package com.daejeontransit.app.data.bus
+
+import com.daejeontransit.app.BuildConfig
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+
+/**
+ * 버스 실시간 도착 정보. 공공데이터 인증키는 앱에 없다. 앱은 우리 프록시만 부른다.
+ * 같은 정류장을 20초 안에 다시 물으면 메모리에 있는 결과를 돌려준다.
+ */
+class BusRepository {
+    private val api: BusApi by lazy {
+        val client = OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("X-App-Token", BuildConfig.PROXY_APP_TOKEN)
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
+        val json = Json { ignoreUnknownKeys = true }
+        Retrofit.Builder()
+            .baseUrl(BuildConfig.PROXY_BASE_URL)
+            .client(client)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(BusApi::class.java)
+    }
+
+    private val cache = ConcurrentHashMap<String, Pair<Long, StopArrivals>>()
+
+    fun isConfigured(): Boolean = !BuildConfig.PROXY_BASE_URL.contains("example.invalid")
+
+    suspend fun arrivals(stopId: String, force: Boolean = false): Result<StopArrivals> {
+        if (!STOP_ID.matches(stopId)) return Result.failure(IllegalArgumentException("정류소 ID는 7자리 숫자예요"))
+        val now = System.currentTimeMillis()
+        if (!force) {
+            cache[stopId]?.let { (at, value) -> if (now - at < 20_000) return Result.success(value) }
+        }
+        if (!isConfigured()) return Result.failure(IllegalStateException("프록시 주소가 설정되지 않았어요 (local.properties)"))
+        return runCatching { api.arrivals(stopId) }.onSuccess { cache[stopId] = now to it }
+    }
+
+    fun lastKnown(stopId: String): StopArrivals? = cache[stopId]?.second
+
+    companion object {
+        val STOP_ID = Regex("^\\d{7}$")
+    }
+}

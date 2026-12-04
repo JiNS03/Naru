@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.DaejeonTransit" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#F3F4F8</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>

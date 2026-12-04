@@ -1,0 +1,193 @@
+package com.daejeontransit.app.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.daejeontransit.app.ui.theme.TransitColors
+import kotlinx.coroutines.delay
+import java.time.LocalDateTime
+
+/** 매초 바뀌는 현재 시각. 화면의 "N분 후"가 버튼 없이 자동으로 갱신된다. */
+@Composable
+fun rememberNow(): LocalDateTime {
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000L - System.currentTimeMillis() % 1000L)
+            now = LocalDateTime.now()
+        }
+    }
+    return now
+}
+
+@Composable
+fun TransitCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val base = modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(20.dp))
+        .background(TransitColors.Surface)
+    Column(
+        modifier = (if (onClick != null) base.clickable(onClick = onClick) else base)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
+}
+
+enum class BadgeKind { LINE1, STOP, ROUTE }
+
+@Composable
+fun KindBadge(kind: BadgeKind) {
+    val (text, bg, fg) = when (kind) {
+        BadgeKind.LINE1 -> Triple("1호선", TransitColors.Line1Soft, TransitColors.Line1)
+        BadgeKind.STOP -> Triple("정류장", TransitColors.PrimarySoft, TransitColors.Primary)
+        BadgeKind.ROUTE -> Triple("노선", TransitColors.PrimarySoft, TransitColors.Primary)
+    }
+    Text(
+        text,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
+        color = fg,
+        style = MaterialTheme.typography.labelMedium,
+    )
+}
+
+@Composable
+fun Pill(text: String, background: Color, foreground: Color, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier.clip(RoundedCornerShape(8.dp)).background(background).padding(horizontal = 8.dp, vertical = 4.dp),
+        color = foreground,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+}
+
+@Composable
+fun StarButton(starred: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(onClick = onToggle, modifier = modifier) {
+        Icon(
+            if (starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
+            contentDescription = if (starred) "즐겨찾기 해제" else "즐겨찾기 추가",
+            tint = if (starred) TransitColors.Star else TransitColors.Faint,
+        )
+    }
+}
+
+/** 왼쪽에 제목·설명, 오른쪽에 큰 숫자. 즐겨찾기 카드의 한 줄. */
+@Composable
+fun ArrivalRow(
+    title: String,
+    subtitle: String?,
+    big: String,
+    small: String?,
+    urgent: Boolean,
+    titleColor: Color = TransitColors.Ink,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = titleColor)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                big,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (urgent) TransitColors.Urgent else TransitColors.Ink,
+            )
+            if (small != null) Text(small, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+fun ThinDivider() = HorizontalDivider(color = TransitColors.Divider, thickness = 1.dp)
+
+/** 분할 버튼. 그룹(집/학원/전체) 고를 때 쓴다. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.clip(RoundedCornerShape(12.dp)).background(TransitColors.Track).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        options.forEach { (value, label) ->
+            val on = value == selected
+            Surface(
+                onClick = { onSelect(value) },
+                shape = RoundedCornerShape(9.dp),
+                color = if (on) TransitColors.Surface else Color.Transparent,
+                shadowElevation = if (on) 1.dp else 0.dp,
+            ) {
+                Text(
+                    label,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    fontSize = 14.sp,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (on) TransitColors.Ink else TransitColors.SubInk,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier.padding(top = 12.dp, bottom = 4.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TransitColors.SubInk)
+}
+
+@Composable
+fun NoticeBox(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(TransitColors.UrgentSoft).padding(12.dp),
+    ) { Text(text, fontSize = 13.sp, color = TransitColors.UrgentInk) }
+}
+
+fun minutesLabel(min: Int): String = when {
+    min <= 0 -> "곧 도착"
+    else -> "${min}분"
+}
+
+fun leaveLabel(leaveIn: Int, clock: String): String = when {
+    leaveIn <= 0 -> "지금 출발하세요"
+    leaveIn == 1 -> "1분 뒤 출발"
+    else -> "${leaveIn}분 뒤 출발 · $clock 열차"
+}
+
+@Composable
+fun RowScope.Spacer1() = androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
