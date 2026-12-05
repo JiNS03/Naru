@@ -6,11 +6,17 @@
  * - 원본 XML을 앱이 쓰기 쉬운 작은 JSON으로 바꾼다.
  * - 같은 정류장 요청은 30초 동안 캐시해서 호출 한도(개발계정 하루 10,000건)를 아낀다.
  *
- * 열어 둔 경로는 GET /arrivals?stopId=1234567 하나뿐이다.
+ * 열어 둔 경로는 GET /arrivals?stopId=... 하나뿐이다.
+ * - stopId 5자리: 정류장 표지판 번호(ARS) → getArrInfoByUid
+ * - stopId 7자리: 버스정보시스템 정류소ID(BUS_NODE_ID) → getArrInfoByStopID
+ *
+ * 원본: 공공데이터포털 15157920 "대전광역시_정류소별 도착정보 조회", 15157895 "대전광역시_정류소정보조회".
+ * 응답 형태와 필드 뜻은 포털 상세 페이지의 명세(2026-12-05 확인)와 실제 응답(proxy/test/fixtures)을 따른다.
  */
 
-const STOP_ID = /^\d{7}$/;
+const STOP_ID = /^(\d{5}|\d{7})$/;
 const CACHE_SECONDS = 30;
+const NAME_CACHE_SECONDS = 24 * 60 * 60; // 정류장 이름은 거의 안 바뀐다
 const RATE_LIMIT = { windowMs: 60_000, max: 60 }; // IP당 분당 60회 (격리 단위 best-effort)
 const hits = new Map();
 
@@ -20,7 +26,9 @@ export default {
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
     if (url.pathname !== "/arrivals") return json({ error: "not_found" }, 404);
 
-    if (!env.APP_TOKEN || !timingSafeEqual(request.headers.get("X-App-Token") || "", env.APP_TOKEN)) {
+    // 비밀 값을 PowerShell 파이프로 넣으면 끝에 줄바꿈이 붙을 수 있어 앞뒤 공백을 지우고 비교한다.
+    const appToken = String(env.APP_TOKEN ?? "").trim();
+    if (!appToken || !timingSafeEqual((request.headers.get("X-App-Token") || "").trim(), appToken)) {
       return json({ error: "unauthorized" }, 401);
     }
 
@@ -39,6 +47,8 @@ export default {
     let body;
     try {
       body = await fetchArrivals(env, stopId);
+      // 도착 예정 버스가 없으면 응답에 정류장 이름이 없어서 정류소정보로 채운다.
+      if (!body.stopName) body.stopName = await cachedStopName(env, stopId, cache, ctx);
     } catch (e) {
       return json({ error: "upstream_failed", detail: String(e.message || e).slice(0, 200) }, 502);
     }
@@ -48,57 +58,119 @@ export default {
   },
 };
 
+/**
+ * 비밀 값으로 넣은 인증키를 원래 키(Decoding)로 맞춘다.
+ * - 붙여 넣을 때 딸려 온 앞뒤 공백·줄바꿈을 지운다.
+ * - 포털의 'Encoding' 키(%2B 같은 표기)를 넣었으면 한 번 풀어서, 아래에서 다시 인코딩할 때 두 번 인코딩되지 않게 한다.
+ */
+export function normalizeServiceKey(raw) {
+  const key = String(raw ?? "").trim();
+  if (!/%[0-9A-Fa-f]{2}/.test(key)) return key;
+  try {
+    return decodeURIComponent(key);
+  } catch {
+    return key;
+  }
+}
+
+/** 5자리면 표지판 번호(arsId), 7자리면 정류소ID(BusStopID)로 원본 주소를 만든다. */
+export function upstreamUrl(env, service, stopId) {
+  const root = env.UPSTREAM_ROOT || "https://apis.data.go.kr/6300000";
+  const key = `serviceKey=${encodeURIComponent(normalizeServiceKey(env.SERVICE_KEY))}`;
+  const byArs = stopId.length === 5;
+  if (service === "arrive") {
+    const op = byArs ? (env.ARRIVE_BY_ARS_OPERATION || "getArrInfoByUid") : (env.ARRIVE_OPERATION || "getArrInfoByStopID");
+    return `${root}/arrive/${op}?${key}&${byArs ? "arsId" : "BusStopID"}=${stopId}`;
+  }
+  if (service === "station") {
+    const op = byArs ? "getStationByUid" : "getStationByStopID";
+    return `${root}/stationinfo/${op}?${key}&${byArs ? "arsId" : "BusStopID"}=${stopId}`;
+  }
+  throw new Error(`unknown service ${service}`);
+}
+
 export async function fetchArrivals(env, stopId, fetchImpl = fetch) {
   if (!env.SERVICE_KEY) throw new Error("SERVICE_KEY is not set");
-  const base = env.UPSTREAM_BASE || "https://apis.data.go.kr/6300000/arrive";
-  const op = env.ARRIVE_OPERATION || "getArrInfoByStopID";
-  const upstream = `${base}/${op}?serviceKey=${encodeURIComponent(env.SERVICE_KEY)}&BusStopID=${stopId}`;
-  const r = await fetchImpl(upstream, { cf: { cacheTtl: 0 } });
+  const r = await fetchImpl(upstreamUrl(env, "arrive", stopId), { cf: { cacheTtl: 0 } });
   if (!r.ok) throw new Error(`upstream HTTP ${r.status}`);
   const xml = await r.text();
   return { stopId, fetchedAt: Date.now(), ...parseArrivals(xml) };
 }
 
-/**
- * 원본 XML → { stopName, arrivals[] }.
- * 대전 BIS 응답의 정확한 필드 이름은 실제 응답을 받아 보고 FIELD 목록을 맞춘다.
- * 여러 표기(대문자·카멜·국토부 TAGO 형식)를 순서대로 찾아본다.
- */
-const FIELD = {
-  routeNo: ["ROUTE_NO", "routeNo", "routeno"],
-  destination: ["DESTINATION", "destination", "ROUTE_END_NM"],
-  minutes: ["EXTIME_MIN", "extimeMin"],
-  seconds: ["EXTIME_SEC", "extimeSec", "arrtime"],
-  stopsAway: ["STATUS_POS", "statusPos", "arrprevstationcnt"],
-  carNo: ["CAR_REG_NO", "carRegNo", "vehicleno"],
-  message: ["MSG_TP_NM", "msgTpNm"],
-  last: ["LAST_CAT", "lastCat"],
-  stopName: ["STOP_NAME", "stopName", "nodenm"],
-};
+/** 정류소정보에서 정류장 이름을 가져온다. 도착 예정 버스가 없을 때만 쓴다. */
+export async function fetchStopName(env, stopId, fetchImpl = fetch) {
+  const r = await fetchImpl(upstreamUrl(env, "station", stopId), { cf: { cacheTtl: 0 } });
+  if (!r.ok) throw new Error(`upstream HTTP ${r.status}`);
+  return parseStation(await r.text()).name;
+}
 
+async function cachedStopName(env, stopId, cache, ctx) {
+  const key = new Request(`https://cache.local/stop-name/${stopId}`);
+  const hit = await cache.match(key);
+  if (hit) return (await hit.json()).name;
+  let name = null;
+  try {
+    name = await fetchStopName(env, stopId);
+  } catch {
+    return null; // 이름을 못 받아도 도착 정보는 보여 준다
+  }
+  const res = json({ name }, 200, { "Cache-Control": `public, max-age=${NAME_CACHE_SECONDS}` });
+  ctx.waitUntil(cache.put(key, res));
+  return name;
+}
+
+/** 노선 타입 (명세: 1 급행, 2 간선, 3 지선, 4 외곽, 5 마을, 6 첨단) */
+const ROUTE_TYPE = { 1: "급행", 2: "간선", 3: "지선", 4: "외곽", 5: "마을", 6: "첨단" };
+
+/**
+ * 메시지 유형 (명세: 01 도착, 02 출발, 03 몇분후 도착, 04 교차로 통과, 06 진입중, 07 차고지 운행대기중).
+ * 03 은 남은 분으로 충분해서 문구를 붙이지 않는다.
+ */
+const MESSAGE = { "01": "곧 도착", "02": "출발", "04": "교차로 통과", "06": "진입 중", "07": "차고지 대기 중" };
+
+/**
+ * 원본 XML → { stopName, busNodeId, arsId, arrivals[] }. 빠른 순으로 정렬한다.
+ * STOP_NAME 은 명세에 "최근 통과 정류소 명칭"으로 적혀 있지만, 실제 응답(fixtures/arrivals-real.xml)에서는
+ * 버스마다 LAST_STOP_ID 가 달라도 STOP_NAME 이 모두 조회한 정류장 이름이라 정류장 이름으로 쓴다.
+ */
 export function parseArrivals(xml) {
   checkHeader(xml);
-  const items = blocks(xml, "itemList").concat(blocks(xml, "item"));
   let stopName = null;
+  let busNodeId = null;
+  let arsId = null;
   const arrivals = [];
-  for (const it of items) {
-    const routeNo = pick(it, FIELD.routeNo);
+  for (const it of blocks(xml, "itemList")) {
+    const routeNo = tag(it, "ROUTE_NO");
     if (!routeNo) continue;
-    stopName = stopName || pick(it, FIELD.stopName);
-    const min = toInt(pick(it, FIELD.minutes));
-    const sec = toInt(pick(it, FIELD.seconds));
+    stopName = stopName || tag(it, "STOP_NAME");
+    busNodeId = busNodeId || tag(it, "BUS_NODE_ID");
+    arsId = arsId || tag(it, "BUS_STOP_ID");
+    const min = toInt(tag(it, "EXTIME_MIN"));
+    const sec = toInt(tag(it, "EXTIME_SEC"));
+    const lastCat = tag(it, "LAST_CAT");
     arrivals.push({
       routeNo,
-      destination: pick(it, FIELD.destination),
+      routeType: ROUTE_TYPE[toInt(tag(it, "ROUTE_TP"))] ?? null,
+      destination: tag(it, "DESTINATION"),
       minutes: min ?? (sec != null ? Math.floor(sec / 60) : null),
-      stopsAway: toInt(pick(it, FIELD.stopsAway)),
-      carNo: pick(it, FIELD.carNo),
-      message: pick(it, FIELD.message),
-      isLast: pick(it, FIELD.last) === "1",
+      seconds: sec,
+      stopsAway: toInt(tag(it, "STATUS_POS")),
+      carNo: tag(it, "CAR_REG_NO"),
+      message: MESSAGE[tag(it, "MSG_TP")] ?? null,
+      isFirst: lastCat === "1",
+      isLast: lastCat === "2",
     });
   }
-  arrivals.sort((a, b) => (a.minutes ?? 1e9) - (b.minutes ?? 1e9));
-  return { stopName, arrivals };
+  arrivals.sort((a, b) => (a.seconds ?? (a.minutes ?? 1e9) * 60) - (b.seconds ?? (b.minutes ?? 1e9) * 60));
+  return { stopName, busNodeId, arsId, arrivals };
+}
+
+/** 정류소정보 XML → { name, busNodeId, arsId } */
+export function parseStation(xml) {
+  checkHeader(xml);
+  const it = blocks(xml, "itemList")[0];
+  if (!it) return { name: null, busNodeId: null, arsId: null };
+  return { name: tag(it, "BUSSTOP_NM"), busNodeId: tag(it, "BUS_NODE_ID"), arsId: tag(it, "ARO_BUSSTOP_ID") };
 }
 
 function checkHeader(xml) {
@@ -121,15 +193,10 @@ function blocks(xml, name) {
 
 function tag(xml, name) {
   const m = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(xml);
-  return m ? decode(m[1].trim()) : null;
-}
-
-function pick(xml, names) {
-  for (const n of names) {
-    const v = tag(xml, n);
-    if (v != null && v !== "") return v;
-  }
-  return null;
+  if (!m) return null;
+  // 원본 값에 앞뒤 공백이 붙어 온다 (예: ROUTE_NO " 33-1", ROUTE_TP "3  "). 빈 값은 없는 것으로 본다.
+  const v = decode(m[1]).trim();
+  return v === "" ? null : v;
 }
 
 function toInt(v) {

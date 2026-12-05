@@ -38,6 +38,7 @@
 - `AndroidManifest.xml` 에 권한을 추가하면 PR 설명에 이유를 적는다.
 - 모든 `PendingIntent` 는 `FLAG_IMMUTABLE`, 내부 리시버는 `exported=false`.
 - 새 라이브러리는 `gradle/libs.versions.toml` 에 버전을 고정해서 추가하고, 의존성 검증 파일이 있으면 함께 갱신한다.
+- 라이브러리나 플러그인을 추가·변경하면 `./gradlew --write-verification-metadata sha256 assembleDebug testDebugUnitTest lintDebug` 로 `gradle/verification-metadata.xml` 을 갱신해 같은 커밋에 넣는다. 갱신하지 않으면 빌드가 검증 실패로 멈춘다.
 
 ### 코드
 - Kotlin, Jetpack Compose, Material 3. 색은 `ui/theme/Theme.kt` 의 `TransitColors` 만 쓴다.
@@ -64,7 +65,7 @@ app/src/main/java/com/daejeontransit/app/
   ui/screens             화면
   widget                 Glance 위젯
   alarm                  막차 알림
-app/src/main/assets      subway_line1.json(현재 예시), holidays.json
+app/src/main/assets      subway_line1.json(공사 2026-03-30 시간표), holidays.json
 app/src/test             단위 테스트
 proxy/                   Cloudflare Worker + node 테스트
 tools/                   시간표 변환 도구

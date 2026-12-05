@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,12 +100,18 @@ fun Pill(text: String, background: Color, foreground: Color, modifier: Modifier 
 }
 
 @Composable
-fun StarButton(starred: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+fun StarButton(
+    starred: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** 별표가 꺼졌을 때 색. 색 띠 위에 놓을 때는 대비가 나는 색을 넘긴다. */
+    offTint: Color = TransitColors.Faint,
+) {
     IconButton(onClick = onToggle, modifier = modifier) {
         Icon(
             if (starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
             contentDescription = if (starred) "즐겨찾기 해제" else "즐겨찾기 추가",
-            tint = if (starred) TransitColors.Star else TransitColors.Faint,
+            tint = if (starred) TransitColors.Star else offTint,
         )
     }
 }
@@ -117,8 +125,14 @@ fun ArrivalRow(
     small: String?,
     urgent: Boolean,
     titleColor: Color = TransitColors.Ink,
+    /** 화면 읽기 프로그램이 읽을 한 문장. 없으면 보이는 글자를 이어 붙인다. */
+    spoken: String? = null,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val description = spoken ?: listOfNotNull(title, subtitle, big, small).joinToString(", ")
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = titleColor)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall)

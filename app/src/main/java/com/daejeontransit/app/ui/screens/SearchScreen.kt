@@ -46,7 +46,7 @@ import com.daejeontransit.app.ui.components.ThinDivider
 import com.daejeontransit.app.ui.theme.TransitColors
 
 /**
- * v1 검색: 지하철역 이름, 정류소 ID(7자리), 내 즐겨찾기.
+ * v1 검색: 지하철역 이름, 정류장 번호(표지판 5자리, 정류소ID 7자리도 가능), 내 즐겨찾기.
  * 정류장 이름·버스 노선 검색은 정류소/노선 정보 API를 프록시에 붙인 뒤 추가한다 (README 참고).
  */
 @Composable
@@ -75,7 +75,7 @@ fun SearchScreen(
                 value = query,
                 onValueChange = { query = it.take(30) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                placeholder = { Text("역 이름 또는 정류소 ID 7자리") },
+                placeholder = { Text("역 이름 또는 정류장 번호 5자리") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions.Default,
                 shape = RoundedCornerShape(14.dp),
@@ -88,7 +88,7 @@ fun SearchScreen(
                 ResultRow(
                     icon = { Icon(Icons.Filled.DirectionsBus, contentDescription = null, tint = TransitColors.Primary) },
                     iconBg = TransitColors.PrimarySoft,
-                    title = "정류소 ID $stopId",
+                    title = "정류장 번호 $stopId",
                     subtitle = "실시간 도착 정보 보기",
                     onClick = { onOpenStop(stopId) },
                 )
@@ -113,7 +113,7 @@ fun SearchScreen(
                     icon = { Text("★", color = TransitColors.Star) },
                     iconBg = TransitColors.StarSoft,
                     title = f.title,
-                    subtitle = if (f.type == FavoriteType.SUBWAY) "${f.placeKey}역" else "정류소 ID ${f.placeKey}",
+                    subtitle = if (f.type == FavoriteType.SUBWAY) "${f.placeKey}역" else "정류장 번호 ${f.placeKey}",
                     onClick = {
                         if (f.type == FavoriteType.SUBWAY) onOpenSubway(f.placeKey, f.direction?.let { Direction.valueOf(it) })
                         else onOpenStop(f.placeKey)
@@ -126,7 +126,7 @@ fun SearchScreen(
                 Modifier.fillMaxWidth().padding(top = 20.dp).clip(RoundedCornerShape(14.dp)).background(TransitColors.Background).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text("정류소 ID는 정류장 표지판이나 대전 버스정보 사이트에서 찾을 수 있어요.", fontSize = 13.sp, color = TransitColors.SubInk)
+                Text("정류장 번호는 정류장 표지판에 적힌 5자리 숫자예요.", fontSize = 13.sp, color = TransitColors.SubInk)
                 Text("정류장 이름·버스 번호 검색은 다음 버전에서 추가돼요.", fontSize = 13.sp, color = TransitColors.SubInk)
             }
         }

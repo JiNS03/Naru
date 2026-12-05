@@ -30,6 +30,12 @@ object TimetableEngine {
         else -> DayType.WEEKDAY
     }
 
+    /** 공휴일 목록에 날짜가 하나도 없는 해(올해, 내년 중). 비어 있지 않으면 holidays.json 갱신이 필요하다. */
+    fun missingHolidayYears(holidays: Set<LocalDate>, today: LocalDate): List<Int> {
+        val years = holidays.mapTo(HashSet()) { it.year }
+        return listOf(today.year, today.year + 1).filter { it !in years }
+    }
+
     fun parseClock(clock: String): Int {
         val (h, m) = clock.split(":").map { it.toInt() }
         val minutes = h * 60 + m
