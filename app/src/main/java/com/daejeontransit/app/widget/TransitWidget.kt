@@ -3,7 +3,6 @@ package com.daejeontransit.app.widget
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,13 +31,16 @@ import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
+import androidx.glance.color.ColorProvider
 import com.daejeontransit.app.MainActivity
+import com.daejeontransit.app.ui.theme.DarkTransitPalette
+import com.daejeontransit.app.ui.theme.LightTransitPalette
 
-private val Ink = ColorProvider(Color(0xFF111827))
-private val Sub = ColorProvider(Color(0xFF5F6673))
-private val Urgent = ColorProvider(Color(0xFFD9480F))
-private val Bg = ColorProvider(Color(0xFFFFFFFF))
+// 앱 테마(TransitPalette)와 같은 값. 시스템 다크 모드를 따른다.
+private val Ink = ColorProvider(day = LightTransitPalette.ink, night = DarkTransitPalette.ink)
+private val Sub = ColorProvider(day = LightTransitPalette.subInk, night = DarkTransitPalette.subInk)
+private val Urgent = ColorProvider(day = LightTransitPalette.urgent, night = DarkTransitPalette.urgent)
+private val Bg = ColorProvider(day = LightTransitPalette.surface, night = DarkTransitPalette.surface)
 
 class TransitWidget : GlanceAppWidget() {
     companion object {
