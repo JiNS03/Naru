@@ -1,0 +1,52 @@
+﻿# 앱 토큰(APP_TOKEN)을 새로 만들어 프록시와 local.properties 에 똑같이 넣고, 프록시를 한 번 불러 확인한다.
+# 토큰은 화면에 출력하지 않는다.
+#
+# 사용법 (저장소 폴더에서):
+#   powershell -ExecutionPolicy Bypass -File tools\set_app_token.ps1
+
+$ErrorActionPreference = "Stop"
+$root = Resolve-Path (Join-Path $PSScriptRoot "..")
+$proxyUrl = "https://daejeon-transit-proxy.naru-transit.workers.dev/"
+
+trap {
+    Write-Host ""
+    Write-Host "오류로 멈췄어요: $($_.Exception.Message)" -ForegroundColor Red
+    Read-Host "엔터를 누르면 창이 닫혀요"
+    exit 1
+}
+
+# 1. 새 토큰 (보안용 난수 32바이트 → 64자)
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$token = ($bytes | ForEach-Object { $_.ToString("x2") }) -join ""
+
+# 2. 프록시에 등록
+Write-Host "1/3 프록시에 토큰 등록 중…"
+Push-Location (Join-Path $root "proxy")
+try { $token | npx wrangler secret put APP_TOKEN | Out-Host } finally { Pop-Location }
+
+# 3. local.properties 에 같은 값 (기존 proxy 줄은 지우고 다시 씀)
+Write-Host "2/3 local.properties 갱신 중…"
+$props = Join-Path $root "local.properties"
+$lines = @(Get-Content $props | Where-Object { $_ -notmatch '^proxy\.(baseUrl|appToken)=' })
+$lines += "proxy.baseUrl=$proxyUrl"
+$lines += "proxy.appToken=$token"
+[IO.File]::WriteAllLines($props, $lines)
+
+# 4. 확인 (반영에 몇 초 걸릴 수 있어 잠깐 기다린다)
+Write-Host "3/3 프록시 확인 중…"
+Start-Sleep -Seconds 5
+try {
+    $r = Invoke-RestMethod "${proxyUrl}arrivals?stopId=43210" -Headers @{ "X-App-Token" = $token }
+    Write-Host ""
+    Write-Host "성공! 정류장: $($r.stopName), 도착 예정 버스 $(@($r.arrivals).Count)대" -ForegroundColor Green
+    Write-Host "Claude에게 '프록시 됐어'라고 알려 주세요."
+} catch {
+    $resp = $_.Exception.Response
+    $body = if ($resp) { (New-Object IO.StreamReader($resp.GetResponseStream())).ReadToEnd() } else { $_.Exception.Message }
+    Write-Host ""
+    Write-Host "확인 실패: $body" -ForegroundColor Yellow
+    Write-Host "이 줄을 Claude에게 보내 주세요."
+}
+Remove-Variable token, bytes
+Read-Host "엔터를 누르면 창이 닫혀요"

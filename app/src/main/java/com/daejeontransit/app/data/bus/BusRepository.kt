@@ -39,7 +39,7 @@ class BusRepository {
     fun isConfigured(): Boolean = !BuildConfig.PROXY_BASE_URL.contains("example.invalid")
 
     suspend fun arrivals(stopId: String, force: Boolean = false): Result<StopArrivals> {
-        if (!STOP_ID.matches(stopId)) return Result.failure(IllegalArgumentException("정류소 ID는 7자리 숫자예요"))
+        if (!STOP_ID.matches(stopId)) return Result.failure(IllegalArgumentException("정류장 번호는 표지판의 5자리 숫자예요"))
         val now = System.currentTimeMillis()
         if (!force) {
             cache[stopId]?.let { (at, value) -> if (now - at < 20_000) return Result.success(value) }
@@ -51,6 +51,7 @@ class BusRepository {
     fun lastKnown(stopId: String): StopArrivals? = cache[stopId]?.second
 
     companion object {
-        val STOP_ID = Regex("^\\d{7}$")
+        /** 표지판 5자리 번호, 또는 예전에 저장한 7자리 정류소ID */
+        val STOP_ID = Regex("^(\\d{5}|\\d{7})$")
     }
 }

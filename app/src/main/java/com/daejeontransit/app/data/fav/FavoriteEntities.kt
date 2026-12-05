@@ -13,7 +13,7 @@ enum class FavoriteType { SUBWAY, BUS_STOP }
 data class Favorite(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val type: FavoriteType,
-    /** 지하철: 역 이름 / 버스: 정류소 ID(7자리) */
+    /** 지하철: 역 이름 / 버스: 정류장 번호(표지판 5자리, 예전 항목은 정류소ID 7자리) */
     val placeKey: String,
     /** 지하철: Direction.name / 버스: null */
     val direction: String? = null,

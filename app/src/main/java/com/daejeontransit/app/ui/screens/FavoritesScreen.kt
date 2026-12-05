@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -104,13 +105,13 @@ fun FavoritesScreen(
         }
         item {
             Row(
-                Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp))
-                    .background(TransitColors.Surface).clickable(onClick = onOpenSearch).padding(horizontal = 16.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp))
+                    .background(TransitColors.Surface).clickable(onClick = onOpenSearch).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(Icons.Filled.Search, contentDescription = null, tint = TransitColors.SubInk)
-                Text("정류소 ID, 역 검색", color = TransitColors.SubInk, fontSize = 15.sp)
+                Text("정류장 번호, 역 검색", color = TransitColors.SubInk, fontSize = 15.sp)
             }
         }
         item {
@@ -199,6 +200,13 @@ private fun SubwayFavoriteCard(fav: Favorite, departures: List<Departure>, now: 
                 big = minutesLabel(mins),
                 small = upcoming.getOrNull(1)?.let { "다음 ${TimetableEngine.minutesUntil(it, now)}분" },
                 urgent = mins <= 3,
+                spoken = listOfNotNull(
+                    "${fav.placeKey}역 ${direction.label}",
+                    if (mins <= 0) "곧 도착" else "${mins}분 후 도착",
+                    catchable?.let { leaveLabel(TimetableEngine.minutesUntilLeave(it, now, fav.walkMinutes), it.clock) }
+                        ?.takeIf { fav.walkMinutes > 0 },
+                    upcoming.getOrNull(1)?.let { "다음 열차 ${TimetableEngine.minutesUntil(it, now)}분 후" },
+                ).joinToString(", "),
             )
         }
     }
@@ -232,6 +240,12 @@ private fun BusFavoriteCard(fav: Favorite, state: BusState?, editMode: Boolean, 
                     small = a.stopsAway?.let { "${it}정거장 전" },
                     urgent = (a.minutes ?: 99) <= 2,
                     titleColor = TransitColors.Primary,
+                    spoken = listOfNotNull(
+                        "${a.routeNo}번 버스",
+                        a.destination?.let { "$it 방면" },
+                        a.minutes?.let { if (it <= 0) "곧 도착" else "${it}분 후 도착" } ?: a.message,
+                        a.stopsAway?.let { "${it}정거장 전" },
+                    ).joinToString(", "),
                 )
             }
             state?.error != null -> Text(state.error, style = MaterialTheme.typography.bodyMedium, color = TransitColors.UrgentInk)

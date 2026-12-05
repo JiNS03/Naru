@@ -30,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,7 +76,7 @@ fun StopScreen(stopId: String, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(TransitColors.Surface)) {
         Column(
-            Modifier.fillMaxWidth().background(TransitColors.Primary).padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 18.dp),
+            Modifier.fillMaxWidth().background(TransitColors.Header).padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 18.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "뒤로", tint = Color.White) }
@@ -88,11 +90,12 @@ fun StopScreen(stopId: String, onBack: () -> Unit) {
                             WidgetUpdater.updateNow(app)
                         }
                     },
+                    offTint = Color.White,
                 )
             }
             Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text("정류소 ID $stopId", color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp)
+                Text("정류장 번호 ${data?.arsId ?: stopId}", color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp)
             }
         }
         Row(
@@ -118,12 +121,24 @@ fun StopScreen(stopId: String, onBack: () -> Unit) {
         }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
             items(data?.arrivals.orEmpty().sortedBy { it.minutes ?: Int.MAX_VALUE }) { a ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.width(120.dp)) {
+                val spoken = listOfNotNull(
+                    "${a.routeNo}번 버스",
+                    a.destination?.let { "$it 방면" },
+                    a.minutes?.let { if (it <= 0) "곧 도착" else "${it}분 후 도착" } ?: a.message,
+                    a.stopsAway?.let { "${it}정거장 전" },
+                    if (a.isFirst) "첫차" else null,
+                    if (a.isLast) "막차" else null,
+                ).joinToString(", ")
+                Row(
+                    Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = spoken }.padding(vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
                         Text(a.routeNo, color = TransitColors.Primary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        a.destination?.let { Text("$it 방면", style = MaterialTheme.typography.bodySmall) }
+                        val sub = listOfNotNull(a.routeType, a.destination?.let { "$it 방면" }).joinToString(" · ")
+                        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall)
                     }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
                         val m = a.minutes
                         Text(
                             when {
@@ -137,7 +152,8 @@ fun StopScreen(stopId: String, onBack: () -> Unit) {
                         )
                         val extra = listOfNotNull(
                             a.stopsAway?.let { "${it}정거장 전" },
-                            a.carNo,
+                            a.message.takeIf { m != null },
+                            if (a.isFirst) "첫차" else null,
                             if (a.isLast) "막차" else null,
                         ).joinToString(" · ")
                         if (extra.isNotEmpty()) Text(extra, style = MaterialTheme.typography.bodySmall)
