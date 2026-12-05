@@ -1,6 +1,7 @@
 package com.daejeontransit.app.data.subway
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,6 +26,8 @@ class TimetableRepository(private val context: Context) {
                 json.decodeFromString<HolidayFile>(it.readBytes().decodeToString())
             }
             holidays = hf.dates.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet()
+            val missing = TimetableEngine.missingHolidayYears(holidays, LocalDate.now())
+            if (missing.isNotEmpty()) Log.w(TAG, "holidays.json 에 ${missing.joinToString()}년 공휴일이 없어요. 갱신이 필요해요.")
             file = tf
             tf
         }
@@ -35,6 +38,16 @@ class TimetableRepository(private val context: Context) {
     suspend fun isSample(): Boolean = load().isSample
 
     suspend fun version(): String = load().version
+
+    /** 올해·내년 중 공휴일 정보가 없는 해. 화면 안내용. */
+    suspend fun missingHolidayYears(today: LocalDate): List<Int> {
+        load()
+        return TimetableEngine.missingHolidayYears(holidays, today)
+    }
+
+    private companion object {
+        const val TAG = "TimetableRepository"
+    }
 
     suspend fun dayTypeFor(now: LocalDateTime): DayType {
         load()
