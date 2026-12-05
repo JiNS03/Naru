@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,6 +70,7 @@ fun SubwayScreen(initialStation: String?, initialDirection: Direction?) {
     var departures by remember { mutableStateOf<Map<Direction, List<Departure>>>(emptyMap()) }
     var dayLabel by remember { mutableStateOf("") }
     var isSample by remember { mutableStateOf(false) }
+    var holidaysOutdated by remember { mutableStateOf(false) }
     var pickerOpen by remember { mutableStateOf(false) }
     val favorites by app.favorites.favorites.collectAsState(initial = emptyList())
     val requestNotifications = LocalRequestNotifications.current
@@ -75,10 +79,17 @@ fun SubwayScreen(initialStation: String?, initialDirection: Direction?) {
         stations = app.timetables.stations()
         isSample = app.timetables.isSample()
     }
+    LaunchedEffect(serviceDate.year) {
+        holidaysOutdated = app.timetables.missingHolidayYears(serviceDate).isNotEmpty()
+    }
     LaunchedEffect(station, serviceDate) {
         departures = Direction.entries.associateWith { app.timetables.departures(station, it, now) }
         dayLabel = app.timetables.dayTypeFor(now).label
     }
+
+    /** 이 역이 그 방향의 종착역인지. 종착역에서는 그 방향으로 떠나는 열차가 없다. */
+    fun isTerminus(d: Direction): Boolean =
+        station == (if (d == Direction.BANSEOK) stations.firstOrNull() else stations.lastOrNull())
 
     fun favFor(d: Direction): Favorite? =
         favorites.firstOrNull { it.type == FavoriteType.SUBWAY && it.placeKey == station && it.direction == d.name }
@@ -121,8 +132,8 @@ fun SubwayScreen(initialStation: String?, initialDirection: Direction?) {
                 KindBadge(BadgeKind.LINE1)
                 Box(Modifier.weight(1f)) {
                     Row(
-                        Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp)).background(TransitColors.Surface)
-                            .clickable { pickerOpen = true }.padding(horizontal = 16.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(TransitColors.Surface)
+                            .clickable { pickerOpen = true }.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("${station}역", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -146,6 +157,7 @@ fun SubwayScreen(initialStation: String?, initialDirection: Direction?) {
             }
         }
         if (isSample) item { NoticeBox("예시 시간표로 계산한 시각이에요. 실제 열차 시각과 달라요.") }
+        if (holidaysOutdated) item { NoticeBox("공휴일 정보 갱신 필요: 휴일 시간표가 틀릴 수 있어요.") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Direction.entries.forEach { d ->
@@ -155,6 +167,7 @@ fun SubwayScreen(initialStation: String?, initialDirection: Direction?) {
                         list = departures[d].orEmpty(),
                         walk = fav?.walkMinutes ?: 0,
                         selected = d == focus,
+                        terminus = isTerminus(d),
                         starred = fav != null,
                         onSelect = { focus = d },
                         onStar = { toggleStar(d) },
@@ -172,14 +185,22 @@ fun SubwayScreen(initialStation: String?, initialDirection: Direction?) {
                     val last = TimetableEngine.lastTrain(all)?.clock ?: "-"
                     Text("첫차 $first · 막차 $last", style = MaterialTheme.typography.bodySmall)
                 }
-                if (focusList.isEmpty()) Text("오늘 운행이 끝났어요", color = TransitColors.SubInk)
+                if (isTerminus(focus)) Text("${station}역은 ${focus.label} 종착역이라 이 방향 열차가 없어요", color = TransitColors.SubInk)
+                else if (focusList.isEmpty()) Text("오늘 운행이 끝났어요", color = TransitColors.SubInk)
             }
         }
         val lastDep = TimetableEngine.lastTrain(all)
         items(focusList.take(12), key = { it.minuteOfServiceDay }) { dep ->
             val mins = TimetableEngine.minutesUntil(dep, now)
+            val spoken = listOfNotNull(
+                "${dep.clock} 열차",
+                if (mins <= 0) "곧 도착" else "${mins}분 후 도착",
+                if (dep == lastDep) "막차" else null,
+            ).joinToString(", ")
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TransitColors.Surface).padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TransitColors.Surface)
+                    .semantics(mergeDescendants = true) { contentDescription = spoken }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(dep.clock, fontWeight = if (dep == focusList.first()) FontWeight.Bold else FontWeight.Normal, fontSize = 15.sp)
@@ -213,6 +234,7 @@ private fun DirectionCard(
     list: List<Departure>,
     walk: Int,
     selected: Boolean,
+    terminus: Boolean,
     starred: Boolean,
     onSelect: () -> Unit,
     onStar: () -> Unit,
@@ -223,21 +245,39 @@ private fun DirectionCard(
     val catchable = TimetableEngine.firstCatchable(list, now, walk)
     val mins = next?.let { TimetableEngine.minutesUntil(it, now) }
     val shape = RoundedCornerShape(20.dp)
+    val leaveNow = walk > 0 && catchable != null && TimetableEngine.minutesUntilLeave(catchable, now, walk) <= 0
+    val spoken = listOfNotNull(
+        direction.label,
+        when {
+            terminus -> "종착역"
+            mins == null -> "운행이 끝났어요"
+            mins <= 0 -> "곧 도착"
+            else -> "${mins}분 후 도착"
+        },
+        next?.let { "${it.clock} 도착 예정" },
+        if (leaveNow) "지금 출발하세요" else null,
+    ).joinToString(", ")
     Column(
         modifier
             .clip(shape)
             .background(TransitColors.Surface)
             .then(if (selected) Modifier.border(2.dp, TransitColors.Primary, shape) else Modifier)
             .clickable(onClick = onSelect)
+            .semantics(mergeDescendants = true) { contentDescription = spoken }
             .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(direction.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            StarButton(starred, onStar)
+            if (!terminus) StarButton(starred, onStar)
         }
         Text(
-            mins?.let { if (it <= 0) "곧 도착" else "${it}분" } ?: "운행 종료",
+            when {
+                terminus -> "종착역"
+                mins == null -> "운행 종료"
+                mins <= 0 -> "곧 도착"
+                else -> "${mins}분"
+            },
             fontSize = 30.sp,
             fontWeight = FontWeight.Bold,
             color = if ((mins ?: 99) <= 3) TransitColors.Urgent else TransitColors.Ink,

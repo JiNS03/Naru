@@ -57,16 +57,17 @@
 | --- | --- | --- |
 | 하단 탭 | 즐겨찾기 · 내 주변 · 검색 · 지하철 · 길찾기(v2 자리) | 구현 |
 | 지하철 탭 | 역 선택, 양방향 다음 열차, 남은 열차 목록, 첫차·막차 | 구현 |
-| 시간표 자동 전환 | 평일 / 토요일 / 일요일·공휴일. 새벽 3시 전은 전날 운행으로 처리 | 구현 |
+| 시간표 자동 전환 | 평일 / 주말·공휴일 (공사 시간표 기준, 토요일은 휴일 시간표). 새벽 3시 전은 전날 운행으로 처리 | 구현 |
 | 즐겨찾기 | 별표로 추가, 별칭, 도보 시간, 순서 변경, 보여 줄 버스 노선 | 구현 |
 | 즐겨찾기 그룹 | "집", "학원" 등 묶음과 활성 시간대. 지금 시간대 그룹이 먼저 보임 (자정 넘는 시간대 지원) | 구현 |
 | 나가야 할 시간 | 도보 시간을 빼고 탈 수 있는 첫 열차와 출발 시각 계산 | 구현 |
 | 막차 알림 | 막차 − 도보 시간 − 미리 알림(기본 30분)에 알림. 재부팅 후 다시 예약 | 구현 |
 | 홈 화면 위젯 | 작게(즐겨찾기 1개) / 크게(3개). 누르면 해당 화면으로 이동, 빈 곳을 누르면 새로고침 | 구현 |
-| 정류장 상세 | 정류소 ID(7자리)로 노선별 도착 시간, 남은 정류장, 30초 자동 갱신 | 구현 (실제 응답 확인 필요) |
+| 정류장 상세 | 표지판 정류장 번호(5자리, 7자리 정류소ID도 가능)로 노선별 도착 시간, 남은 정류장, 노선 종류, 첫차·막차, 30초 자동 갱신 | 구현 (실제 API로 확인) |
 | 오프라인 | 지하철 시간표가 앱에 들어 있어 네트워크 없이 동작 | 구현 |
-| 검색 | 지하철역 이름, 정류소 ID, 내 즐겨찾기 | 부분 구현 |
+| 검색 | 지하철역 이름, 정류장 번호, 내 즐겨찾기 | 부분 구현 |
 | 내 주변, 노선 상세(버스 위치), 정류장 이름·버스 번호 검색 | 정류소·노선 정보 API 연동 필요 | 다음 버전 |
+| 다크 모드·접근성 | 시스템 설정을 따르는 다크 모드(위젯 포함), 글자 대비 4.5:1, 큰 글씨, 화면 읽기용 카드 문장 | 구현 |
 | 길찾기 | ODsay 또는 TMAP 대중교통 API | v2 |
 
 ### 4.2 화면 흐름
@@ -75,7 +76,7 @@
 하단 탭 ─┬─ 즐겨찾기 ──(카드 탭)──┬─ 지하철 탭 (역·방향)
          │                       └─ 정류장 상세 ──(노선)── 노선 상세 [다음 버전]
          ├─ 내 주변 [다음 버전]
-         ├─ 검색 ──(역 / 정류소 ID)── 지하철 탭 / 정류장 상세
+         ├─ 검색 ──(역 / 정류장 번호)── 지하철 탭 / 정류장 상세
          ├─ 지하철
          └─ 길찾기 [v2]
 
@@ -129,7 +130,8 @@
 | --- | --- |
 | APK 분석으로 공공데이터 인증키 탈취 | 키를 앱에 넣지 않고 프록시의 `wrangler secret` 에만 저장 |
 | 프록시를 남이 마구 호출 (호출 한도 소진) | 앱 토큰 확인(상수 시간 비교), IP당 분당 60회 제한, 같은 정류장 30초 캐시 |
-| 프록시를 다른 API 중계에 악용 | `GET /arrivals?stopId=7자리숫자` 하나만 허용, 나머지는 404·405 |
+| 프록시를 다른 API 중계에 악용 | `GET /arrivals?stopId=5자리 또는 7자리 숫자` 하나만 허용, 나머지는 404·405 |
+| 빌드 도구·라이브러리 바꿔치기 | Gradle 래퍼 검증, 의존성 SHA-256 검증(`gradle/verification-metadata.xml`), CI 액션 커밋 SHA 고정, Dependabot |
 | 통신 도청·변조 | 평문 HTTP 차단(`network_security_config`), `proxy.baseUrl` 이 https가 아니면 빌드 실패 |
 | 개인정보 유출 | 로그인·개인정보 수집 없음, 즐겨찾기는 기기 안에만 저장, `allowBackup=false` |
 | 알림 PendingIntent 악용 | 모든 PendingIntent에 `FLAG_IMMUTABLE`, 내부 리시버는 `exported=false` |
@@ -141,10 +143,12 @@
 
 | 대상 | 방법 | 결과 |
 | --- | --- | --- |
-| 시간표 엔진 | 단위 테스트 9개 (`app/src/test`) | 9/9 통과 (Kotlin 컴파일러로 별도 실행) |
-| 버스 프록시 | `node --test` 6개 (XML 파싱, TAGO 형식, 인증 오류, 호출 제한, 토큰 비교, 키 인코딩) | 6/6 통과 |
-| 앱 전체 빌드 | Android Studio / Gradle | **미실행** (작성 환경에 Android SDK 없음) |
-| 실기기 동작 | 위젯, 알림, 화면 | **미실행** |
+| 앱 단위 테스트 | `./gradlew testDebugUnitTest` 21개 (시간표 엔진, 공휴일, 실제 시간표 데이터) | 21/21 통과 |
+| 앱 빌드·린트 | `./gradlew assembleDebug lintDebug` | 통과 (린트 오류 0, 경고 49는 대부분 라이브러리 새 버전 안내) |
+| 시간표 도구 | `python -m unittest discover -s tools` 11개, `validate_timetable.py` | 11/11 통과, 검사 오류 0 (경고 3: 원본의 정류장 자정 막차) |
+| 버스 프록시 | `node --test` 14개 (실제 응답 파싱, 결과 없음, 게이트웨이·HTTP 오류, 5/7자리 주소, 키 정리, 호출 제한, 토큰 비교) | 14/14 통과 |
+| 배포된 프록시 | `GET /arrivals?stopId=43210` 실제 호출 | 200, 정류장 이름 확인 |
+| 실기기 동작 | 위젯, 알림, 화면, 다크 모드, TalkBack | **미실행** |
 
 엔진 단위 테스트가 확인한 항목: 자정 넘은 막차 정렬, 새벽 1시의 운행일, 다음 열차와 남은 분, 도보 시간으로 못 타는 열차 건너뛰기,
 자정 이후 막차 계산, 막차 이후 빈 목록, 요일·공휴일 판정, 시각 표기 변환, 자정을 넘는 그룹 시간대.
@@ -163,34 +167,36 @@ AGENTS.md 를 읽고, docs/tasks/T01-first-build.md 작업을 수행해.
 완료 기준을 모두 확인한 뒤 task/T01-first-build 브랜치로 PR을 열어.
 ```
 
-| 순서 | 작업 | 누가 |
-| --- | --- | --- |
-| 1 | T01 첫 빌드 통과 | 에이전트 (Android SDK 필요) |
-| 2 | H3·H4 버스 API 활용신청과 실제 응답 저장, H5 시간표 CSV 정리 | 사람 |
-| 3 | T02 빌드 보안, T04 공휴일, T09 UI 다듬기 | 에이전트 (동시 진행 가능) |
-| 4 | T03 실제 시간표, T05 버스 응답 확정 | 에이전트 (사람 입력 필요) |
-| 5 | T06 정류장 검색 → T07 내 주변, T08 노선 상세 | 에이전트 |
-| 6 | T10 공개 전 점검 | 에이전트 + 사람 |
+| 상태 | 작업 |
+| --- | --- |
+| 완료 | T01 첫 빌드, T05 버스 응답 확정, H3~H7 (API 신청, 응답 저장, 시간표, 프록시 배포) |
+| 진행 중 | T02 빌드 보안 (CI 첫 실행 확인), T03 실제 시간표·T09 UI (실기기 확인), T04 공휴일 (2027 공식 발표 후 재대조) |
+| 다음 | T06 정류장 이름 검색 → T07 내 주변, T08 노선 상세 |
+| 마지막 | T10 공개 전 점검 (H2 계정 2단계 인증 필요) |
 
 ### 8.1 실제로 쓰기 전에 꼭 바꿔야 하는 데이터
 
-1. **지하철 시간표**: `app/src/main/assets/subway_line1.json` 은 **가짜 예시**다 (`isSample: true`, 앱 상단에 안내가 뜬다).
-   대전교통공사 홈페이지의 역별 시간표를 CSV로 옮긴 뒤 변환한다. 역 이름 22개도 실제와 맞는지 확인한다.
+1. **지하철 시간표**: 반영 완료. 대전교통공사 공식 `열차운행시각표(2026.3.30.).xlsx`(2026-03-30 시행)를 변환해 넣었다.
+   원본 엑셀은 `data/`, 변환 결과는 `app/src/main/assets/subway_line1.json`(`isSample: false`).
+   공사 시간표는 평일과 "주말·휴일" 두 가지라 토요일에도 휴일 시간표를 쓴다. 시간표가 바뀌면 새 엑셀을 받아 다시 변환한다.
    ```bash
-   python3 tools/timetable_to_json.py 시간표.csv --version 2026-12 > app/src/main/assets/subway_line1.json
+   python3 tools/djtc_xlsx_to_csv.py data/열차운행시각표.xlsx > data/timetable.csv
+   python3 tools/timetable_to_json.py data/timetable.csv --version YYYY-MM-DD > app/src/main/assets/subway_line1.json
+   python3 tools/validate_timetable.py app/src/main/assets/subway_line1.json
    ```
-2. **공휴일**: `assets/holidays.json` 의 2026·2027년 날짜는 직접 정리한 값(`verified: false`)이라 공식 발표와 대조한다.
-3. **버스 API 응답 형식**: 포털 소개 페이지에 응답 항목이 나와 있지 않다. 활용신청 후 실제 응답을 받아
-   `proxy/wrangler.toml` 의 `ARRIVE_OPERATION` 과 `proxy/src/index.js` 의 `FIELD` 목록을 맞춘다.
+2. **공휴일**: `assets/holidays.json` 을 한국천문연구원 달력자료와 대조했다 (2026년부터 공휴일이 된 노동절·제헌절 포함).
+   2027년은 월력요항 공식 발표 전 자료라 `verified: false`. 발표 후 다시 대조한다.
+3. **버스 API 응답 형식**: 확정. 실제 응답으로 프록시 파싱을 맞췄다. 필드 표와 명세·실제 차이는 [docs/bus-api.md](docs/bus-api.md).
+   샘플은 `tools/fetch_bus_samples.ps1` 로 다시 받을 수 있다.
 
 ### 8.2 로드맵
 
 | 버전 | 내용 |
 | --- | --- |
-| v0.2 | 실제 시간표·공휴일 반영, 버스 응답 형식 확정, 실기기 테스트 |
+| v0.2 | 실제 시간표·공휴일 반영, 버스 응답 형식 확정, 다크 모드·접근성 (실기기 테스트 남음) |
 | v0.3 | 정류소 정보 API로 정류장 이름 검색과 내 주변(위치 기반) |
 | v0.4 | 노선 정보 API로 노선 상세(버스 위치), 환승 대기시간 |
-| v1.0 | 길찾기(ODsay 또는 TMAP), 다크 모드, 큰 글씨 |
+| v1.0 | 길찾기(ODsay 또는 TMAP) |
 
 ## 9. 실행 방법
 
@@ -204,6 +210,9 @@ npx wrangler secret put SERVICE_KEY   # 공공데이터포털 일반 인증키(D
 npx wrangler secret put APP_TOKEN     # 긴 무작위 문자열 (예: openssl rand -hex 32)
 npx wrangler deploy
 ```
+
+Windows에서는 `powershell -ExecutionPolicy Bypass -File tools\set_app_token.ps1` 이 새 앱 토큰을 만들어
+프록시와 `local.properties` 에 똑같이 넣고 한 번 호출해 확인한다 (토큰은 화면에 출력하지 않는다).
 
 ### 9.2 앱 빌드
 
@@ -230,9 +239,9 @@ app/src/main/java/com/daejeontransit/app/
 │   └── screens/             즐겨찾기, 지하철, 정류장, 검색, 내 주변, 편집 시트
 ├── widget/                  Glance 위젯, 위젯 데이터, 갱신 예약
 └── alarm/                   막차 알림 예약·수신, 부팅 후 재예약
-app/src/main/assets/         subway_line1.json(예시), holidays.json
+app/src/main/assets/         subway_line1.json(2026-03-30 시간표), holidays.json
 proxy/                       Cloudflare Worker와 테스트
-tools/                       시간표 CSV → JSON 변환, 예시 시간표 생성
+tools/                       공사 엑셀 → CSV → JSON 변환, 시간표 검사, 예시 시간표 생성
 docs/tasks/                  남은 작업 지시서 (에이전트 실행용)
 AGENTS.md, CLAUDE.md         코딩 에이전트 규칙
 ```
