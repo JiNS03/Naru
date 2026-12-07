@@ -1,5 +1,11 @@
 package com.daejeontransit.app
 
+import kotlinx.coroutines.launch
+import com.daejeontransit.app.ui.components.TabItem
+import com.daejeontransit.app.ui.components.ReorderableTabBar
+import com.daejeontransit.app.data.Settings
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.filled.Settings
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -8,6 +14,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
@@ -26,12 +33,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.daejeontransit.app.data.StartTab
+import com.daejeontransit.app.data.ThemeMode
+import com.daejeontransit.app.ui.screens.DirectionsScreen
+import com.daejeontransit.app.ui.screens.SettingsScreen
+import android.graphics.Color as AndroidColor
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -45,7 +62,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.daejeontransit.app.data.subway.Direction
 import com.daejeontransit.app.ui.screens.FavoritesScreen
-import com.daejeontransit.app.ui.screens.NearbyScreen
+import com.daejeontransit.app.ui.screens.RouteScreen
 import com.daejeontransit.app.ui.screens.SearchScreen
 import com.daejeontransit.app.ui.screens.StopScreen
 import com.daejeontransit.app.ui.screens.SubwayScreen
@@ -63,7 +80,21 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingDeepLink = intent
-        setContent { TransitTheme { AppRoot(pendingDeepLink) { pendingDeepLink = null } } }
+        setContent {
+            val mode by transitApp.settings.themeMode.collectAsState(initial = ThemeMode.SYSTEM)
+            val dark = when (mode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            // 앱 테마를 휴대폰과 다르게 고르면 상태 표시줄 아이콘 색도 맞춰 준다.
+            LaunchedEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            TransitTheme(dark = dark) { AppRoot(pendingDeepLink) { pendingDeepLink = null } }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -78,14 +109,25 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class Tab(val route: String, val label: String, val icon: ImageVector)
+/** 하단 탭. 순서는 사용자가 바꿀 수 있고(Settings.tabOrder), 여기서는 route 로 찾는다. 내 주변은 길찾기 탭 안에 있다. */
+private val tabsByRoute = listOf(
+    TabItem("favorites", "즐겨찾기", Icons.Filled.Star),
+    TabItem("directions", "길찾기", Icons.Filled.Directions),
+    TabItem("search", "검색", Icons.Filled.Search),
+    TabItem("subway", "지하철", Icons.Filled.Subway),
+    TabItem("settings", "설정", Icons.Filled.Settings),
+).associateBy { it.route }
 
-private val tabs = listOf(
-    Tab("favorites", "즐겨찾기", Icons.Filled.Star),
-    Tab("nearby", "내 주변", Icons.Filled.Place),
-    Tab("search", "검색", Icons.Filled.Search),
-    Tab("subway", "지하철", Icons.Filled.Subway),
-)
+/**
+ * 하단 탭으로 이동. 그 탭에서 들어갔던 화면(정류장 상세 등)을 되살리지 않고 항상 탭의 첫 화면을 보여 준다.
+ * (즐겨찾기에서 검색으로 갔다가 다른 탭을 다녀와도 즐겨찾기 탭은 즐겨찾기 화면이다.)
+ */
+private fun NavHostController.openTab(route: String) =
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = false }
+        launchSingleTop = true
+        restoreState = false
+    }
 
 private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
@@ -97,6 +139,15 @@ private fun NavHostController.openSubway(station: String, direction: Direction?)
 
 @Composable
 private fun AppRoot(deepLink: Intent?, onDeepLinkHandled: () -> Unit) {
+    val context = LocalContext.current
+    // 설정에서 고른 시작 화면. 읽기 전에는 아무것도 그리지 않는다 (아주 짧음).
+    val startTab by produceState<StartTab?>(null) { value = context.transitApp.settings.startTabNow() }
+    val start = startTab ?: return
+    AppContent(start.route, deepLink, onDeepLinkHandled)
+}
+
+@Composable
+private fun AppContent(startRoute: String, deepLink: Intent?, onDeepLinkHandled: () -> Unit) {
     val nav = rememberNavController()
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -115,6 +166,8 @@ private fun AppRoot(deepLink: Intent?, onDeepLinkHandled: () -> Unit) {
         onDeepLinkHandled()
     }
 
+    val scope = rememberCoroutineScope()
+    val tabOrder by context.transitApp.settings.tabOrder.collectAsState(initial = Settings.DEFAULT_TAB_ORDER)
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route?.substringBefore("?")?.substringBefore("/")
 
@@ -122,52 +175,29 @@ private fun AppRoot(deepLink: Intent?, onDeepLinkHandled: () -> Unit) {
         Scaffold(
             containerColor = TransitColors.Background,
             bottomBar = {
-                NavigationBar(containerColor = TransitColors.Surface) {
-                    tabs.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentRoute == tab.route,
-                            onClick = {
-                                nav.navigate(tab.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = null) },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = TransitColors.Primary,
-                                selectedTextColor = TransitColors.Primary,
-                                indicatorColor = TransitColors.PrimarySoft,
-                                unselectedIconColor = TransitColors.SubInk,
-                                unselectedTextColor = TransitColors.SubInk,
-                            ),
-                        )
-                    }
-                    // 길찾기는 v2. 자리만 보여 준다.
-                    NavigationBarItem(
-                        selected = false,
-                        enabled = false,
-                        onClick = {},
-                        icon = { Icon(Icons.Filled.Directions, contentDescription = null) },
-                        label = { Text("길찾기 v2") },
-                    )
-                }
+                ReorderableTabBar(
+                    tabs = tabOrder.mapNotNull { tabsByRoute[it] },
+                    selectedRoute = currentRoute,
+                    onSelect = { nav.openTab(it) },
+                    onReorder = { order -> scope.launch { context.transitApp.settings.setTabOrder(order) } },
+                )
             },
         ) { padding ->
-            NavHost(nav, startDestination = "favorites", modifier = Modifier.padding(padding)) {
+            NavHost(nav, startDestination = startRoute, modifier = Modifier.padding(padding)) {
                 composable("favorites") {
                     FavoritesScreen(
-                        onOpenSearch = { nav.navigate("search") { launchSingleTop = true } },
+                        onOpenSearch = { nav.openTab("search") },
                         onOpenSubway = { st, d -> nav.openSubway(st, d) },
                         onOpenStop = { nav.navigate("stop/$it") },
                     )
                 }
-                composable("nearby") { NearbyScreen() }
+                composable("directions") { DirectionsScreen(onOpenStop = { nav.navigate("stop/$it") }) }
+                composable("settings") { SettingsScreen() }
                 composable("search") {
                     SearchScreen(
                         onOpenSubway = { st, d -> nav.openSubway(st, d) },
                         onOpenStop = { nav.navigate("stop/$it") },
+                        onOpenRoute = { nav.navigate("route/$it") },
                     )
                 }
                 composable(
@@ -182,9 +212,31 @@ private fun AppRoot(deepLink: Intent?, onDeepLinkHandled: () -> Unit) {
                     SubwayScreen(initialStation = station, initialDirection = dir)
                 }
                 composable("stop/{stopId}") { entry ->
-                    StopScreen(stopId = entry.arguments?.getString("stopId").orEmpty(), onBack = { nav.popBackStack() })
+                    val stopId = entry.arguments?.getString("stopId").orEmpty()
+                    StopScreen(
+                        stopId = stopId,
+                        onBack = { nav.popBackStack() },
+                        onOpenRoute = { routeId -> nav.navigate("route/$routeId?from=$stopId") },
+                    )
+                }
+                composable(
+                    "route/{routeId}?from={from}",
+                    arguments = listOf(navArgument("from") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                ) { entry ->
+                    RouteScreen(
+                        routeId = entry.arguments?.getString("routeId").orEmpty(),
+                        fromStop = entry.arguments?.getString("from"),
+                        onBack = { nav.popBackStack() },
+                        onOpenStop = { nav.navigate("stop/$it") },
+                    )
                 }
             }
         }
     }
+}
+
+/** 하단 탭 이름. 탭 5개가 폭을 나눠 쓰므로 줄바꿈 없이 한 줄로 보여 준다. */
+@Composable
+private fun TabLabel(text: String) {
+    Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, fontSize = 12.sp)
 }

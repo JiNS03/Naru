@@ -1,6 +1,11 @@
 package com.daejeontransit.app.ui.screens
 
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import com.daejeontransit.app.data.bus.sortedForDisplay
+import com.daejeontransit.app.ui.components.rememberRouteClock
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.daejeontransit.app.data.bus.StopArrivals
+import com.daejeontransit.app.data.fav.BusFavorites
 import com.daejeontransit.app.data.fav.Favorite
 import com.daejeontransit.app.data.fav.FavoriteType
 import com.daejeontransit.app.transitApp
@@ -47,8 +53,9 @@ import com.daejeontransit.app.widget.WidgetUpdater
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StopScreen(stopId: String, onBack: () -> Unit) {
+fun StopScreen(stopId: String, onBack: () -> Unit, onOpenRoute: (routeId: String) -> Unit = {}) {
     val app = LocalContext.current.transitApp
     val scope = rememberCoroutineScope()
     rememberNow() // 매초 다시 그려 "N초 전 갱신"을 맞춘다
@@ -56,7 +63,9 @@ fun StopScreen(stopId: String, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val favorites by app.favorites.favorites.collectAsState(initial = emptyList())
-    val fav = favorites.firstOrNull { it.type == FavoriteType.BUS_STOP && it.placeKey == stopId }
+    // 같은 정류장이 5자리·7자리 어느 쪽으로 저장됐든 찾는다.
+    val stopIds = setOfNotNull(stopId, data?.arsId, data?.busNodeId)
+    val fav = BusFavorites.stop(favorites, stopIds)
 
     suspend fun load(force: Boolean) {
         loading = true
@@ -119,18 +128,25 @@ fun StopScreen(stopId: String, onBack: () -> Unit) {
         error?.let {
             Text(it, color = TransitColors.UrgentInk, modifier = Modifier.padding(20.dp))
         }
+        val clock = rememberRouteClock(data?.arrivals.orEmpty().map { it.routeId })
+        // 아래로 쓸어내리면 도착 정보를 바로 새로 받는다.
+        PullToRefreshBox(isRefreshing = loading, onRefresh = { scope.launch { load(force = true) } }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-            items(data?.arrivals.orEmpty().sortedBy { it.minutes ?: Int.MAX_VALUE }) { a ->
+            items(data?.arrivals.orEmpty().sortedForDisplay()) { a ->
+                val t = clock.text(a, data?.fetchedAt)
                 val spoken = listOfNotNull(
                     "${a.routeNo}번 버스",
                     a.destination?.let { "$it 방면" },
-                    a.minutes?.let { if (it <= 0) "곧 도착" else "${it}분 후 도착" } ?: a.message,
-                    a.stopsAway?.let { "${it}정거장 전" },
+                    t.spoken,
+                    a.stopsAway?.takeIf { !a.isWaitingAtGarage }?.let { "${it}정거장 전" },
                     if (a.isFirst) "첫차" else null,
                     if (a.isLast) "막차" else null,
                 ).joinToString(", ")
                 Row(
-                    Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = spoken }.padding(vertical = 14.dp),
+                    Modifier.fillMaxWidth()
+                        .then(if (a.routeId != null) Modifier.clickable(onClickLabel = "노선 보기") { onOpenRoute(a.routeId) } else Modifier)
+                        .semantics(mergeDescendants = true) { contentDescription = spoken }
+                        .padding(vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -139,28 +155,46 @@ fun StopScreen(stopId: String, onBack: () -> Unit) {
                         if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall)
                     }
                     Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
-                        val m = a.minutes
                         Text(
-                            when {
-                                m == null -> a.message ?: "-"
-                                m <= 0 -> "곧 도착"
-                                else -> "${m}분"
-                            },
+                            t.big,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp,
-                            color = if ((m ?: 99) <= 2) TransitColors.Urgent else TransitColors.Ink,
+                            color = if (t.urgent) TransitColors.Urgent else TransitColors.Ink,
                         )
                         val extra = listOfNotNull(
-                            a.stopsAway?.let { "${it}정거장 전" },
-                            a.message.takeIf { m != null },
+                            // 차고지 대기 중이면 남은 정류장 수도 의미가 없어 빼고 대기 안내를 쓴다.
+                            a.stopsAway?.takeIf { !a.isWaitingAtGarage }?.let { "${it}정거장 전" },
+                            t.note,
                             if (a.isFirst) "첫차" else null,
                             if (a.isLast) "막차" else null,
                         ).joinToString(" · ")
                         if (extra.isNotEmpty()) Text(extra, style = MaterialTheme.typography.bodySmall)
                     }
+                    // 이 정류장의 이 노선만 즐겨찾기 ("301번 · 국립중앙과학관입구")
+                    a.routeId?.let { rid ->
+                        val routeFav = BusFavorites.routeAtStop(favorites, stopIds, rid)
+                        StarButton(
+                            starred = routeFav != null,
+                            onToggle = {
+                                scope.launch {
+                                    if (routeFav != null) app.favorites.remove(routeFav)
+                                    else app.favorites.add(
+                                        BusFavorites.newRouteAtStop(
+                                            stopId = data?.arsId ?: stopId,
+                                            stopName = data?.stopName ?: name,
+                                            routeName = BusFavorites.routeName(a.routeNo, a.routeType),
+                                            routeId = rid,
+                                        ),
+                                    )
+                                    WidgetUpdater.updateNow(app)
+                                }
+                            },
+                        )
+                    }
                 }
                 ThinDivider()
             }
         }
+    }
     }
 }

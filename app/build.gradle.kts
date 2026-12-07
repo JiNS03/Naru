@@ -29,6 +29,10 @@ android {
         require(proxyUrl.startsWith("https://")) { "proxy.baseUrl 은 https:// 로 시작해야 해요" }
         buildConfigField("String", "PROXY_BASE_URL", "\"$proxyUrl\"")
         buildConfigField("String", "PROXY_APP_TOKEN", "\"${localProps.getProperty("proxy.appToken", "")}\"")
+        // 카카오맵 네이티브 앱 키. 패키지명과 서명 키 해시로 제한되는 공개용 키지만 저장소에는 넣지 않는다. 비어 있으면 지도 없이 목록만 보여 준다.
+        val kakaoKey = localProps.getProperty("kakao.nativeAppKey", "").trim()
+        require(kakaoKey.matches(Regex("^[0-9a-fA-F]{0,64}$"))) { "kakao.nativeAppKey 형식이 이상해요" }
+        buildConfigField("String", "KAKAO_NATIVE_APP_KEY", "\"$kakaoKey\"")
     }
 
     buildTypes {
@@ -77,6 +81,7 @@ dependencies {
     implementation(libs.retrofit.kotlinx.serialization)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kakao.map)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
 }

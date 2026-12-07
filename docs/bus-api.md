@@ -53,3 +53,31 @@
 powershell -ExecutionPolicy Bypass -File tools\fetch_bus_samples.ps1
 ```
 인증키는 실행할 때만 입력하고 저장 파일에서는 지운다. 빈 결과(`arrivals-empty.xml`)는 덮어쓰지 않는다.
+
+## 노선·정류장 내장 데이터 (T06~T08)
+
+대전 API에는 **정류장 이름 검색이 없다**. 전체 정류장은 `getStaionByRouteAll` 을 100건씩 여러 페이지 받아야 얻을 수 있다.
+Cloudflare Workers 무료 플랜은 요청 하나에서 외부 호출을 50번까지만 허용해서, 지시서(T06)처럼 프록시가 매일 목록을 받는 방식은 쓸 수 없다.
+그래서 지하철 시간표처럼 **앱에 내장**한다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File toolsetch_bus_network.ps1      # data/bus/raw/ 에 원본 저장 (git 제외)
+python tools/bus_network_to_json.py data/bus/raw --version YYYY-MM-DD > app/src/main/assets/bus_network.json
+```
+
+| 쓰는 곳 | 데이터 |
+| --- | --- |
+| 검색 탭 정류장 이름 검색 (T06) | `stops[].name`, `ars` — 기기 안에서 찾고 검색어를 서버로 보내지 않음 |
+| 내 주변 (T07) | `stops[].lat/lng` — 위치는 기기 안에서 거리 계산에만 씀 |
+| 노선 상세 (T08) | `routes[]`, `routeStops` (경유 순서), `turnIndex` 로 방향 나눔 |
+
+실시간 버스 위치만 프록시 `GET /routes/{노선ID 8자리}/buses` (→ `getBusPosByRtid`, 15초 캐시)로 받는다.
+
+### 버스 위치 `itemList` 필드
+
+| 태그 | 명세상 뜻 | 프록시 JSON |
+| --- | --- | --- |
+| `BUS_NODE_ID` / `BUS_STOP_ID` | 정류소ID 7자리 / 5자리 | `nodeId` / `arsId` |
+| `DIR` | 0 상행, 1 하행 | `dir` (반환점처럼 양방향에 있는 정류소일 때 방향 결정에 사용) |
+| `PLATE_NO` | 버스 번호(차량번호) | `plateNo` |
+| `GPS_LATI` / `GPS_LONG`, `TOTAL_DIST`, `EVT_CD`, `ARR_TIME`, `ud_type` | 차량 좌표, 누적 거리, 이벤트 유형 등 | (미사용) |

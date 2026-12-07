@@ -6,16 +6,22 @@
  * - 원본 XML을 앱이 쓰기 쉬운 작은 JSON으로 바꾼다.
  * - 같은 정류장 요청은 30초 동안 캐시해서 호출 한도(개발계정 하루 10,000건)를 아낀다.
  *
- * 열어 둔 경로는 GET /arrivals?stopId=... 하나뿐이다.
- * - stopId 5자리: 정류장 표지판 번호(ARS) → getArrInfoByUid
- * - stopId 7자리: 버스정보시스템 정류소ID(BUS_NODE_ID) → getArrInfoByStopID
+ * 열어 둔 경로 (모두 GET, 앱 토큰 확인, IP당 호출 제한, 짧은 캐시)
+ * - /arrivals?stopId=...   정류장 도착 예정
+ *     stopId 5자리: 정류장 표지판 번호(ARS) → getArrInfoByUid
+ *     stopId 7자리: 버스정보시스템 정류소ID(BUS_NODE_ID) → getArrInfoByStopID
+ * - /routes/{노선ID 8자리}/buses   노선 위 운행 중인 버스 위치 → getBusPosByRtid
  *
- * 원본: 공공데이터포털 15157920 "대전광역시_정류소별 도착정보 조회", 15157895 "대전광역시_정류소정보조회".
+ * 노선 목록과 노선별 정류장 순서는 거의 바뀌지 않아 앱에 내장한다 (tools/bus_network_to_json.py).
+ *
+ * 원본: 공공데이터포털 15157920 도착정보, 15157895 정류소정보, 15157881 버스 위치정보.
  * 응답 형태와 필드 뜻은 포털 상세 페이지의 명세(2026-12-05 확인)와 실제 응답(proxy/test/fixtures)을 따른다.
  */
 
 const STOP_ID = /^(\d{5}|\d{7})$/;
+const ROUTE_PATH = /^\/routes\/(\d{8})\/buses$/;
 const CACHE_SECONDS = 30;
+const BUS_CACHE_SECONDS = 15; // 버스 위치는 더 자주 바뀐다
 const NAME_CACHE_SECONDS = 24 * 60 * 60; // 정류장 이름은 거의 안 바뀐다
 const RATE_LIMIT = { windowMs: 60_000, max: 60 }; // IP당 분당 60회 (격리 단위 best-effort)
 const hits = new Map();
@@ -24,7 +30,8 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-    if (url.pathname !== "/arrivals") return json({ error: "not_found" }, 404);
+    const routeMatch = ROUTE_PATH.exec(url.pathname);
+    if (url.pathname !== "/arrivals" && !routeMatch) return json({ error: "not_found" }, 404);
 
     // 비밀 값을 PowerShell 파이프로 넣으면 끝에 줄바꿈이 붙을 수 있어 앞뒤 공백을 지우고 비교한다.
     const appToken = String(env.APP_TOKEN ?? "").trim();
@@ -35,12 +42,29 @@ export default {
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     if (!allow(ip, Date.now())) return json({ error: "rate_limited" }, 429);
 
+    const cache = caches.default;
+
+    if (routeMatch) {
+      const routeId = routeMatch[1];
+      const cacheKey = new Request(`https://cache.local/routes/${routeId}/buses`);
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+      let body;
+      try {
+        body = await fetchBusPositions(env, routeId);
+      } catch (e) {
+        return json({ error: "upstream_failed", detail: String(e.message || e).slice(0, 200) }, 502);
+      }
+      const res = json(body, 200, { "Cache-Control": `public, max-age=${BUS_CACHE_SECONDS}` });
+      ctx.waitUntil(cache.put(cacheKey, res.clone()));
+      return res;
+    }
+
     const stopId = url.searchParams.get("stopId") || "";
     if (!STOP_ID.test(stopId)) return json({ error: "invalid_stop_id" }, 400);
 
     // 캐시 키에는 토큰이나 다른 파라미터를 넣지 않는다.
     const cacheKey = new Request(`https://cache.local/arrivals/${stopId}`);
-    const cache = caches.default;
     const cached = await cache.match(cacheKey);
     if (cached) return cached;
 
@@ -73,7 +97,7 @@ export function normalizeServiceKey(raw) {
   }
 }
 
-/** 5자리면 표지판 번호(arsId), 7자리면 정류소ID(BusStopID)로 원본 주소를 만든다. */
+/** 원본 주소. arrive·station 은 5자리면 표지판 번호(arsId), 7자리면 정류소ID(BusStopID). buspos 는 세 번째 인자가 노선ID. */
 export function upstreamUrl(env, service, stopId) {
   const root = env.UPSTREAM_ROOT || "https://apis.data.go.kr/6300000";
   const key = `serviceKey=${encodeURIComponent(normalizeServiceKey(env.SERVICE_KEY))}`;
@@ -85,6 +109,9 @@ export function upstreamUrl(env, service, stopId) {
   if (service === "station") {
     const op = byArs ? "getStationByUid" : "getStationByStopID";
     return `${root}/stationinfo/${op}?${key}&${byArs ? "arsId" : "BusStopID"}=${stopId}`;
+  }
+  if (service === "buspos") {
+    return `${root}/busposinfo/getBusPosByRtid?${key}&busRouteId=${stopId}`;
   }
   throw new Error(`unknown service ${service}`);
 }
@@ -150,6 +177,7 @@ export function parseArrivals(xml) {
     const lastCat = tag(it, "LAST_CAT");
     arrivals.push({
       routeNo,
+      routeId: tag(it, "ROUTE_CD"),
       routeType: ROUTE_TYPE[toInt(tag(it, "ROUTE_TP"))] ?? null,
       destination: tag(it, "DESTINATION"),
       minutes: min ?? (sec != null ? Math.floor(sec / 60) : null),
@@ -163,6 +191,34 @@ export function parseArrivals(xml) {
   }
   arrivals.sort((a, b) => (a.seconds ?? (a.minutes ?? 1e9) * 60) - (b.seconds ?? (b.minutes ?? 1e9) * 60));
   return { stopName, busNodeId, arsId, arrivals };
+}
+
+export async function fetchBusPositions(env, routeId, fetchImpl = fetch) {
+  if (!env.SERVICE_KEY) throw new Error("SERVICE_KEY is not set");
+  const r = await fetchImpl(upstreamUrl(env, "buspos", routeId), { cf: { cacheTtl: 0 } });
+  if (!r.ok) throw new Error(`upstream HTTP ${r.status}`);
+  return { routeId, fetchedAt: Date.now(), buses: parseBusPositions(await r.text()) };
+}
+
+/**
+ * 버스 위치 XML → [{ nodeId, arsId, dir, plateNo }]
+ * BUS_NODE_ID 는 버스가 마지막으로 지난(또는 서 있는) 정류소. DIR 은 명세상 0 상행, 1 하행.
+ * 차량 좌표는 쓰지 않는다 (정류장 목록 위에 표시하므로 필요 없음).
+ */
+export function parseBusPositions(xml) {
+  checkHeader(xml);
+  const out = [];
+  for (const it of blocks(xml, "itemList")) {
+    const nodeId = tag(it, "BUS_NODE_ID");
+    if (!nodeId) continue;
+    out.push({
+      nodeId,
+      arsId: tag(it, "BUS_STOP_ID"),
+      dir: toInt(tag(it, "DIR")),
+      plateNo: tag(it, "PLATE_NO"),
+    });
+  }
+  return out;
 }
 
 /** 정류소정보 XML → { name, busNodeId, arsId } */

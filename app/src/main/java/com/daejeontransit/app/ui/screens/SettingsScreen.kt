@@ -1,0 +1,177 @@
+package com.daejeontransit.app.ui.screens
+
+import com.daejeontransit.app.ui.components.RadiusDropdown
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.daejeontransit.app.LocalRequestNotifications
+import com.daejeontransit.app.data.FavoriteKind
+import com.daejeontransit.app.data.Settings
+import com.daejeontransit.app.data.StartTab
+import com.daejeontransit.app.data.ThemeMode
+import com.daejeontransit.app.transitApp
+import com.daejeontransit.app.ui.components.TransitCard
+import com.daejeontransit.app.ui.theme.TransitColors
+import kotlinx.coroutines.launch
+
+private val LEAD_CHOICES = listOf(10, 20, 30, 45, 60)
+
+/** 개인 설정. 모두 기기 안(DataStore)에만 저장한다. */
+@Composable
+fun SettingsScreen() {
+    val app = LocalContext.current.transitApp
+    val s = app.settings
+    val scope = rememberCoroutineScope()
+    val requestNotifications = LocalRequestNotifications.current
+
+    val theme by s.themeMode.collectAsState(initial = ThemeMode.SYSTEM)
+    val startTab by s.startTab.collectAsState(initial = StartTab.FAVORITES)
+    val favKind by s.favoriteKind.collectAsState(initial = FavoriteKind.ALL)
+    val alertsOn by s.lastTrainAlertsEnabled.collectAsState(initial = true)
+    val lead by s.lastTrainLeadMinutes.collectAsState(initial = Settings.DEFAULT_LEAD)
+    val radius by s.nearbyRadiusMeters.collectAsState(initial = Settings.DEFAULT_RADIUS)
+    val recent by s.recentSearches.collectAsState(initial = emptyList())
+    var versions by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        versions = listOfNotNull(
+            "지하철 시간표 ${app.timetables.version()}",
+            app.busNetwork.version()?.let { "버스 노선 $it" },
+        ).joinToString(" · ")
+    }
+
+    fun rescheduleAlerts() = scope.launch { app.lastTrainScheduler.rescheduleAll() }
+
+    LazyColumn(
+        Modifier.fillMaxSize().background(TransitColors.Background),
+        contentPadding = PaddingValues(start = 12.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Text("설정", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 8.dp, top = 14.dp))
+        }
+        item {
+            Section("화면") {
+                Label("테마")
+                Chips(ThemeMode.entries, theme, { it.label }) { scope.launch { s.setThemeMode(it) } }
+                Label("앱을 열면 처음 보일 화면")
+                Chips(StartTab.entries, startTab, { it.label }) { scope.launch { s.setStartTab(it) } }
+                Help("다음에 앱을 열 때부터 적용돼요.")
+                Label("하단 탭 순서")
+                Help("하단 탭을 꾹 누르면 탭이 흔들리고, 끌어서 순서를 바꿀 수 있어요.")
+                OutlinedButton(onClick = { scope.launch { s.setTabOrder(Settings.DEFAULT_TAB_ORDER) } }) { Text("기본 순서로 되돌리기") }
+                Label("즐겨찾기에서 처음 보일 분류")
+                Chips(FavoriteKind.entries, favKind, { it.label }) { scope.launch { s.setFavoriteKind(it) } }
+            }
+        }
+        item {
+            Section("알림") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("막차 알림", style = MaterialTheme.typography.titleSmall)
+                        Help("끄면 즐겨찾기마다 켜 둔 막차 알림을 모두 보내지 않아요.")
+                    }
+                    Switch(
+                        checked = alertsOn,
+                        onCheckedChange = { on ->
+                            scope.launch {
+                                s.setAlertsEnabled(on)
+                                if (on) requestNotifications()
+                                app.lastTrainScheduler.rescheduleAll()
+                            }
+                        },
+                    )
+                }
+                if (alertsOn) {
+                    Label("막차 몇 분 전에 알릴까요")
+                    Chips(LEAD_CHOICES, lead, { "${it}분 전" }) { m -> scope.launch { s.setLastTrainLead(m); rescheduleAlerts() } }
+                    Help("도보 시간은 따로 빼서 계산해요. 알림은 지하철 탭의 '막차 알림'이나 즐겨찾기 편집에서 켜요.")
+                }
+            }
+        }
+        item {
+            Section("길찾기 · 내 주변") {
+                Label("정류장을 찾을 거리")
+                RadiusDropdown(selected = radius, onSelect = { r -> scope.launch { s.setNearbyRadius(r) } })
+            }
+        }
+        item {
+            Section("기록") {
+                Text(
+                    if (recent.isEmpty()) "저장된 최근 검색이 없어요." else "최근 검색 ${recent.size}개: ${recent.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TransitColors.SubInk,
+                )
+                OutlinedButton(onClick = { scope.launch { s.clearRecentSearches() } }, enabled = recent.isNotEmpty()) {
+                    Text("최근 검색 지우기")
+                }
+                Help("검색 기록과 마지막 위치는 이 휴대폰에만 저장돼요.")
+            }
+        }
+        item {
+            Section("데이터") {
+                Text(versions, style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Column(Modifier.padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        TransitCard { content() }
+    }
+}
+
+@Composable
+private fun Label(text: String) = Text(text, style = MaterialTheme.typography.titleSmall)
+
+@Composable
+private fun Help(text: String) = Text(text, style = MaterialTheme.typography.bodySmall)
+
+@Composable
+private fun <T> Chips(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o ->
+            FilterChip(
+                selected = o == selected,
+                onClick = { onSelect(o) },
+                label = { Text(label(o)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = TransitColors.PrimarySoft,
+                    selectedLabelColor = TransitColors.Primary,
+                    labelColor = TransitColors.SubInk,
+                ),
+            )
+        }
+    }
+}

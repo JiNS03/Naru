@@ -17,6 +17,7 @@ test("실제 응답을 도착 목록으로 바꾸고 빠른 순으로 정렬한�
   assert.deepEqual(r.arrivals.map((a) => a.routeNo), ["1001", "918", "301"]);
   assert.deepEqual(r.arrivals[0], {
     routeNo: "1001",
+    routeId: "30300151",
     routeType: "지선",
     destination: "시청환승지",
     minutes: 6,
