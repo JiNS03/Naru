@@ -1,5 +1,16 @@
 package com.daejeontransit.app.ui.screens
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import com.daejeontransit.app.data.bus.sortedForDisplay
+import com.daejeontransit.app.ui.components.rememberRouteClock
+import com.daejeontransit.app.data.bus.matchesRouteFilter
+import com.daejeontransit.app.data.bus.parseRouteFilter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,8 +71,12 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 private const val ALL = -1L
+private const val KIND_ALL = 0
+private const val KIND_SUBWAY = 1
+private const val KIND_BUS = 2
 private const val AUTO = -2L
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FavoritesScreen(
     onOpenSearch: () -> Unit,
@@ -80,6 +95,24 @@ fun FavoritesScreen(
     val requestNotifications = LocalRequestNotifications.current
 
     var selected by rememberSaveable { mutableStateOf(AUTO) }
+    var kind by rememberSaveable { mutableStateOf(KIND_ALL) }
+    var kindLoaded by rememberSaveable { mutableStateOf(false) }
+    // 처음 열 때는 설정에서 고른 기본 분류(전체/지하철/버스)로 보여 준다.
+    LaunchedEffect(Unit) {
+        if (!kindLoaded) {
+            kind = app.settings.favoriteKind.first().ordinal
+            kindLoaded = true
+        }
+    }
+    var refreshing by remember { mutableStateOf(false) }
+    val anyLoading = bus.values.any { it.loading }
+    LaunchedEffect(refreshing, anyLoading) {
+        // 버스 정보를 다 받았거나 지하철만 있으면 잠깐 보여 주고 끝낸다.
+        if (refreshing && !anyLoading) {
+            delay(400)
+            refreshing = false
+        }
+    }
     var editMode by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Favorite?>(null) }
     var managingGroups by remember { mutableStateOf(false) }
@@ -87,10 +120,21 @@ fun FavoritesScreen(
     val minuteOfDay = now.hour * 60 + now.minute
     val activeGroupId = FavoriteRepository.activeGroup(groups, minuteOfDay)?.id
     val effective = if (selected == AUTO) activeGroupId ?: ALL else selected
-    val visible = if (effective == ALL) favorites else favorites.filter { it.groupId == effective }
+    val inGroup = if (effective == ALL) favorites else favorites.filter { it.groupId == effective }
+    val visible = when (kind) {
+        KIND_SUBWAY -> inGroup.filter { it.type == FavoriteType.SUBWAY }
+        KIND_BUS -> inGroup.filter { it.type == FavoriteType.BUS_STOP }
+        else -> inGroup
+    }
 
-    LazyColumn(
+    // 화면을 아래로 쓸어내리면 버스 도착 정보를 새로 받는다. 지하철은 시간표라 매초 저절로 맞춰진다.
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = { refreshing = true; vm.refreshBus() },
         modifier = Modifier.fillMaxSize().background(TransitColors.Background),
+    ) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -111,7 +155,7 @@ fun FavoritesScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(Icons.Filled.Search, contentDescription = null, tint = TransitColors.SubInk)
-                Text("정류장 번호, 역 검색", color = TransitColors.SubInk, fontSize = 15.sp)
+                Text("역·정류장·버스 번호 검색", color = TransitColors.SubInk, fontSize = 15.sp)
             }
         }
         item {
@@ -124,12 +168,35 @@ fun FavoritesScreen(
                 Text("$dayType 시간표 · ${now.format(DateTimeFormatter.ofPattern("HH:mm"))}", style = MaterialTheme.typography.bodySmall)
             }
         }
+        item {
+            // 지하철과 버스를 나눠 보기. 그룹(집/학원)과 함께 쓸 수 있다.
+            Segmented(
+                listOf(KIND_ALL to "전체 ${inGroup.size}", KIND_SUBWAY to "지하철 ${inGroup.count { it.type == FavoriteType.SUBWAY }}", KIND_BUS to "버스 ${inGroup.count { it.type == FavoriteType.BUS_STOP }}"),
+                kind,
+                onSelect = { kind = it },
+            )
+        }
         if (isSample) item { NoticeBox("지금은 예시 시간표예요. 실제 시간표로 바꾸는 방법은 README를 보세요.") }
         if (visible.isEmpty()) {
             item {
                 TransitCard {
-                    Text("아직 즐겨찾기가 없어요", style = MaterialTheme.typography.titleMedium)
-                    Text("지하철 탭이나 정류장 화면에서 별표를 눌러 추가하세요.", style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk)
+                    Text(
+                        when (kind) {
+                            KIND_SUBWAY -> "지하철 즐겨찾기가 없어요"
+                            KIND_BUS -> "버스 즐겨찾기가 없어요"
+                            else -> "아직 즐겨찾기가 없어요"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        when (kind) {
+                            KIND_SUBWAY -> "지하철 탭에서 방향 카드의 별표를 눌러 추가하세요."
+                            KIND_BUS -> "정류장 화면이나 노선 화면에서 별표를 눌러 추가하세요. 버스 한 대만 보고 싶으면 노선 옆 별표를 누르세요."
+                            else -> "지하철 탭, 정류장 화면, 노선 화면에서 별표를 눌러 추가하세요."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TransitColors.SubInk,
+                    )
                 }
             }
         }
@@ -146,6 +213,7 @@ fun FavoritesScreen(
                 FavoriteType.BUS_STOP -> BusFavoriteCard(fav, bus[fav.placeKey], editMode, onClick)
             }
         }
+    }
     }
 
     editing?.let { fav ->
@@ -214,10 +282,11 @@ private fun SubwayFavoriteCard(fav: Favorite, departures: List<Departure>, now: 
 
 @Composable
 private fun BusFavoriteCard(fav: Favorite, state: BusState?, editMode: Boolean, onClick: () -> Unit) {
-    val routes = fav.routeFilter.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    rememberNow() // 매초 다시 그려 남은 시간을 줄인다
+    val routes = parseRouteFilter(fav.routeFilter)
     TransitCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KindBadge(BadgeKind.STOP)
+            KindBadge(if (routes.isEmpty()) BadgeKind.STOP else BadgeKind.ROUTE)
             Text(fav.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(
                 if (editMode) "편집" else if (state?.loading == true) "갱신 중" else "실시간",
@@ -227,30 +296,33 @@ private fun BusFavoriteCard(fav: Favorite, state: BusState?, editMode: Boolean, 
         }
         val data: StopArrivals? = state?.data
         val arrivals = data?.arrivals.orEmpty()
-            .filter { routes.isEmpty() || it.routeNo in routes }
-            .sortedBy { it.minutes ?: Int.MAX_VALUE }
+            .filter { it.matchesRouteFilter(routes) }
+            .sortedForDisplay()
             .take(3)
+        val clock = rememberRouteClock(arrivals.map { it.routeId })
         when {
             arrivals.isNotEmpty() -> arrivals.forEachIndexed { i, a ->
                 if (i > 0) ThinDivider()
+                val t = clock.text(a, data?.fetchedAt)
                 ArrivalRow(
                     title = a.routeNo,
                     subtitle = a.destination?.let { "$it 방면" },
-                    big = a.minutes?.let { minutesLabel(it) } ?: (a.message ?: "-"),
-                    small = a.stopsAway?.let { "${it}정거장 전" },
-                    urgent = (a.minutes ?: 99) <= 2,
+                    big = t.big,
+                    // 차고지 대기 중이면 남은 정류장 대신 "차고지 대기 · 배차 간격 기준 예상"
+                    small = if (a.isWaitingAtGarage) t.note else a.stopsAway?.let { "${it}정거장 전" },
+                    urgent = t.urgent,
                     titleColor = TransitColors.Primary,
                     spoken = listOfNotNull(
                         "${a.routeNo}번 버스",
                         a.destination?.let { "$it 방면" },
-                        a.minutes?.let { if (it <= 0) "곧 도착" else "${it}분 후 도착" } ?: a.message,
-                        a.stopsAway?.let { "${it}정거장 전" },
+                        t.spoken,
+                        a.stopsAway?.takeIf { !a.isWaitingAtGarage }?.let { "${it}정거장 전" },
                     ).joinToString(", "),
                 )
             }
             state?.error != null -> Text(state.error, style = MaterialTheme.typography.bodyMedium, color = TransitColors.UrgentInk)
             state?.loading == true || state == null -> Text("불러오는 중…", style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk)
-            else -> Text("도착 예정인 버스가 없어요", style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk)
+            else -> Text(if (routes.isEmpty()) "도착 예정인 버스가 없어요" else "지금은 도착 예정이 없어요", style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk)
         }
     }
 }

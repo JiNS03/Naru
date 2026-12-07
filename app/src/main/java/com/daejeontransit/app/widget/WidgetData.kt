@@ -1,5 +1,9 @@
 package com.daejeontransit.app.widget
 
+import com.daejeontransit.app.data.bus.BusNetworkMath
+import com.daejeontransit.app.data.bus.sortedForDisplay
+import com.daejeontransit.app.data.bus.matchesRouteFilter
+import com.daejeontransit.app.data.bus.parseRouteFilter
 import android.content.Context
 import com.daejeontransit.app.data.fav.FavoriteRepository
 import com.daejeontransit.app.data.fav.FavoriteType
@@ -69,17 +73,23 @@ object WidgetData {
                     )
                 }
                 FavoriteType.BUS_STOP -> {
-                    val routes = fav.routeFilter.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                    val routes = parseRouteFilter(fav.routeFilter)
                     val data = app.bus.arrivals(fav.placeKey).getOrNull() ?: app.bus.lastKnown(fav.placeKey)
                     val a = data?.arrivals.orEmpty()
-                        .filter { routes.isEmpty() || it.routeNo in routes }
-                        .minByOrNull { it.minutes ?: Int.MAX_VALUE }
+                        .filter { it.matchesRouteFilter(routes) }
+                        .sortedForDisplay()
+                        .firstOrNull()
+                    // 차고지 대기 버스는 남은 시간 대신 기점 출발 예정 시각 (배차 간격 기준 예상)
+                    val waiting = a?.takeIf { it.isWaitingAtGarage }?.let { w ->
+                        val route = w.routeId?.let { app.busNetwork.route(it) }
+                        BusNetworkMath.waitingLabel(route, app.timetables.dayTypeFor(now).key, now.hour * 60 + now.minute).first
+                    }
                     WidgetRow(
                         title = fav.title,
                         subtitle = a?.routeNo ?: "버스",
-                        big = a?.minutes?.let { if (it <= 0) "곧" else "${it}분" } ?: "-",
-                        small = a?.stopsAway?.let { "${it}정거장 전" } ?: "탭해서 새로고침",
-                        urgent = (a?.minutes ?: 99) <= 2,
+                        big = waiting?.removeSuffix(" 출발") ?: a?.minutes?.let { if (it <= 0) "곧" else "${it}분" } ?: "-",
+                        small = if (waiting != null) "차고지 대기" else a?.stopsAway?.let { "${it}정거장 전" } ?: "탭해서 새로고침",
+                        urgent = waiting == null && (a?.minutes ?: 99) <= 2,
                         stopId = fav.placeKey,
                     )
                 }

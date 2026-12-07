@@ -1,11 +1,18 @@
 package com.daejeontransit.app
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import com.kakao.vectormap.KakaoMapSdk
 import com.daejeontransit.app.alarm.LastTrainScheduler
 import com.daejeontransit.app.data.Settings
+import com.daejeontransit.app.data.bus.BusNetworkRepository
 import com.daejeontransit.app.data.bus.BusRepository
+import com.daejeontransit.app.data.directions.DirectionsRepository
 import com.daejeontransit.app.data.fav.AppDatabase
 import com.daejeontransit.app.data.fav.FavoriteRepository
 import com.daejeontransit.app.data.subway.TimetableRepository
@@ -13,9 +20,12 @@ import com.daejeontransit.app.widget.WidgetUpdater
 
 /** 아주 작은 수동 의존성 컨테이너. 앱 규모가 커지면 Hilt로 바꾸면 된다. */
 class TransitApp : Application() {
+    private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val timetables by lazy { TimetableRepository(this) }
     val favorites by lazy { FavoriteRepository(AppDatabase.get(this).favoriteDao()) }
     val bus by lazy { BusRepository() }
+    val busNetwork by lazy { BusNetworkRepository(this) }
+    val directions by lazy { DirectionsRepository(this, busNetwork, timetables) }
     val settings by lazy { Settings(this) }
     val lastTrainScheduler by lazy { LastTrainScheduler(this) }
 
@@ -28,6 +38,10 @@ class TransitApp : Application() {
         )
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         WidgetUpdater.schedulePeriodic(this)
+        // 내 주변·검색을 처음 열 때 기다리지 않도록 정류장·노선 데이터를 미리 읽어 둔다.
+        preloadScope.launch { busNetwork.isAvailable() }
+        // 카카오맵은 키가 있을 때만 켠다. 키가 없으면 내 주변 탭은 목록만 보여 준다.
+        if (BuildConfig.KAKAO_NATIVE_APP_KEY.isNotBlank()) KakaoMapSdk.init(this, BuildConfig.KAKAO_NATIVE_APP_KEY)
     }
 }
 

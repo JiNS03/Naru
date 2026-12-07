@@ -23,7 +23,9 @@ class LastTrainScheduler(private val context: Context) {
     suspend fun rescheduleAll() {
         val app = context.transitApp
         val lead = app.settings.lastTrainLead()
-        val targets = app.favorites.all().filter { it.type == FavoriteType.SUBWAY && it.lastTrainAlert && it.direction != null }
+        // 설정에서 막차 알림을 모두 끄면 대상이 없는 것으로 보고 예약된 알림을 전부 취소한다.
+        val targets = if (!app.settings.alertsEnabled()) emptyList()
+        else app.favorites.all().filter { it.type == FavoriteType.SUBWAY && it.lastTrainAlert && it.direction != null }
 
         // 지난번에 예약했지만 이제 대상이 아닌 알림은 취소한다.
         val previous = prefs.getStringSet(KEY_IDS, emptySet()).orEmpty()

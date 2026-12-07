@@ -50,8 +50,15 @@ class BusRepository {
 
     fun lastKnown(stopId: String): StopArrivals? = cache[stopId]?.second
 
+    suspend fun routeBuses(routeId: String): Result<RouteBuses> {
+        if (!ROUTE_ID.matches(routeId)) return Result.failure(IllegalArgumentException("노선 번호가 올바르지 않아요"))
+        if (!isConfigured()) return Result.failure(IllegalStateException("프록시 주소가 설정되지 않았어요 (local.properties)"))
+        return runCatching { api.routeBuses(routeId) }
+    }
+
     companion object {
         /** 표지판 5자리 번호, 또는 예전에 저장한 7자리 정류소ID */
         val STOP_ID = Regex("^(\\d{5}|\\d{7})$")
+        val ROUTE_ID = Regex("^\\d{8}$")
     }
 }

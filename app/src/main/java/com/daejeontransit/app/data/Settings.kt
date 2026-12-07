@@ -1,8 +1,12 @@
 package com.daejeontransit.app.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -10,8 +14,46 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
+/** 화면 테마 */
+enum class ThemeMode(val label: String) { SYSTEM("휴대폰 설정 따라가기"), LIGHT("밝게"), DARK("어둡게") }
+
+/** 앱을 열면 처음 보일 탭. NEARBY 는 '내 주변'이 길찾기 탭으로 합쳐지기 전 저장값과 맞추려고 이름을 그대로 둔다. */
+enum class StartTab(val route: String, val label: String) {
+    FAVORITES("favorites", "즐겨찾기"),
+    NEARBY("directions", "길찾기·내 주변"),
+    SEARCH("search", "검색"),
+    SUBWAY("subway", "지하철"),
+}
+
+/** 즐겨찾기 화면에서 처음 보일 분류 */
+enum class FavoriteKind(val label: String) { ALL("전체"), SUBWAY("지하철"), BUS("버스") }
+
+/** 마지막으로 확인한 위치. 내 주변 지도를 바로 그리는 데만 쓰고 기기 밖으로 보내지 않는다. */
+data class SavedLocation(val lat: Double, val lng: Double, val atMillis: Long)
+
+/** 기기 안에만 저장하는 개인 설정. */
 class Settings(private val context: Context) {
     private val leadKey = intPreferencesKey("last_train_lead_minutes")
+    private val alertsKey = booleanPreferencesKey("last_train_alerts_enabled")
+    private val nearbyRadiusKey = intPreferencesKey("nearby_radius_meters")
+    private val themeKey = stringPreferencesKey("theme_mode")
+    private val startTabKey = stringPreferencesKey("start_tab")
+    private val favKindKey = stringPreferencesKey("favorite_kind")
+    private val latKey = doublePreferencesKey("last_lat")
+    private val lngKey = doublePreferencesKey("last_lng")
+    private val locAtKey = longPreferencesKey("last_location_at")
+    private val recentKey = stringPreferencesKey("recent_searches")
+    private val tabOrderKey = stringPreferencesKey("tab_order")
+
+    /** 하단 탭 순서 (탭 route 목록). 저장값에 없는 탭은 기본 순서대로 뒤에 붙이고, 없어진 탭은 뺀다. */
+    val tabOrder: Flow<List<String>> = context.dataStore.data.map { p ->
+        val saved = p[tabOrderKey]?.split(",")?.filter { it in DEFAULT_TAB_ORDER }.orEmpty().distinct()
+        saved + DEFAULT_TAB_ORDER.filter { it !in saved }
+    }
+
+    suspend fun setTabOrder(routes: List<String>) {
+        context.dataStore.edit { it[tabOrderKey] = routes.joinToString(",") }
+    }
 
     /** 막차 몇 분 전에 알릴지 (10~60, 기본 30). 도보 시간은 따로 뺀다. */
     val lastTrainLeadMinutes: Flow<Int> = context.dataStore.data.map { it[leadKey] ?: DEFAULT_LEAD }
@@ -22,7 +64,97 @@ class Settings(private val context: Context) {
         context.dataStore.edit { it[leadKey] = minutes.coerceIn(10, 60) }
     }
 
+    /** 막차 알림 전체 켜기/끄기. 끄면 즐겨찾기별 알림 설정은 남겨 두고 예약만 하지 않는다. */
+    val lastTrainAlertsEnabled: Flow<Boolean> = context.dataStore.data.map { it[alertsKey] ?: true }
+
+    suspend fun alertsEnabled(): Boolean = lastTrainAlertsEnabled.first()
+
+    suspend fun setAlertsEnabled(on: Boolean) {
+        context.dataStore.edit { it[alertsKey] = on }
+    }
+
+    /** 내 주변 탭에서 정류장을 찾을 반경(m). [NEARBY_RADIUS_CHOICES] 중 하나, 기본 300. */
+    val nearbyRadiusMeters: Flow<Int> = context.dataStore.data.map { it[nearbyRadiusKey]?.coerceIn(MIN_RADIUS, MAX_RADIUS) ?: DEFAULT_RADIUS }
+
+    suspend fun setNearbyRadius(meters: Int) {
+        context.dataStore.edit { it[nearbyRadiusKey] = meters.coerceIn(MIN_RADIUS, MAX_RADIUS) }
+    }
+
+    val themeMode: Flow<ThemeMode> = context.dataStore.data.map { p ->
+        p[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[themeKey] = mode.name }
+    }
+
+    val startTab: Flow<StartTab> = context.dataStore.data.map { p ->
+        p[startTabKey]?.let { runCatching { StartTab.valueOf(it) }.getOrNull() } ?: StartTab.FAVORITES
+    }
+
+    suspend fun startTabNow(): StartTab = startTab.first()
+
+    suspend fun setStartTab(tab: StartTab) {
+        context.dataStore.edit { it[startTabKey] = tab.name }
+    }
+
+    val favoriteKind: Flow<FavoriteKind> = context.dataStore.data.map { p ->
+        p[favKindKey]?.let { runCatching { FavoriteKind.valueOf(it) }.getOrNull() } ?: FavoriteKind.ALL
+    }
+
+    suspend fun setFavoriteKind(kind: FavoriteKind) {
+        context.dataStore.edit { it[favKindKey] = kind.name }
+    }
+
+    suspend fun lastLocation(): SavedLocation? {
+        val p = context.dataStore.data.first()
+        val lat = p[latKey] ?: return null
+        val lng = p[lngKey] ?: return null
+        return SavedLocation(lat, lng, p[locAtKey] ?: 0L)
+    }
+
+    suspend fun saveLocation(lat: Double, lng: Double) {
+        context.dataStore.edit {
+            it[latKey] = lat
+            it[lngKey] = lng
+            it[locAtKey] = System.currentTimeMillis()
+        }
+    }
+
+    /** 최근 검색어 (최신순, 최대 [RECENT_MAX]개). */
+    val recentSearches: Flow<List<String>> = context.dataStore.data.map { p ->
+        p[recentKey]?.split(RECENT_SEP)?.filter { it.isNotBlank() }.orEmpty()
+    }
+
+    suspend fun addRecentSearch(query: String) {
+        val q = query.trim().take(30)
+        if (q.isEmpty()) return
+        context.dataStore.edit { p ->
+            val old = p[recentKey]?.split(RECENT_SEP)?.filter { it.isNotBlank() }.orEmpty()
+            p[recentKey] = (listOf(q) + old.filter { it != q }).take(RECENT_MAX).joinToString(RECENT_SEP)
+        }
+    }
+
+    suspend fun removeRecentSearch(query: String) {
+        context.dataStore.edit { p ->
+            val old = p[recentKey]?.split(RECENT_SEP)?.filter { it.isNotBlank() }.orEmpty()
+            p[recentKey] = old.filter { it != query }.joinToString(RECENT_SEP)
+        }
+    }
+
+    suspend fun clearRecentSearches() {
+        context.dataStore.edit { it.remove(recentKey) }
+    }
+
     companion object {
         const val DEFAULT_LEAD = 30
+        const val DEFAULT_RADIUS = 300
+        const val MIN_RADIUS = 100
+        const val MAX_RADIUS = 2000
+        /** 내 주변 반경 선택지(m) */
+        val NEARBY_RADIUS_CHOICES = listOf(100, 200, 300, 500, 1000, 2000)
+        const val RECENT_MAX = 5
+        val DEFAULT_TAB_ORDER = listOf("favorites", "directions", "search", "subway", "settings")
+        private const val RECENT_SEP = "\n"
     }
 }
