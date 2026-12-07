@@ -12,6 +12,7 @@ import com.daejeontransit.app.alarm.LastTrainScheduler
 import com.daejeontransit.app.data.Settings
 import com.daejeontransit.app.data.bus.BusNetworkRepository
 import com.daejeontransit.app.data.bus.BusRepository
+import com.daejeontransit.app.data.directions.DirectionsRepository
 import com.daejeontransit.app.data.fav.AppDatabase
 import com.daejeontransit.app.data.fav.FavoriteRepository
 import com.daejeontransit.app.data.subway.TimetableRepository
@@ -24,6 +25,7 @@ class TransitApp : Application() {
     val favorites by lazy { FavoriteRepository(AppDatabase.get(this).favoriteDao()) }
     val bus by lazy { BusRepository() }
     val busNetwork by lazy { BusNetworkRepository(this) }
+    val directions by lazy { DirectionsRepository(this, busNetwork, timetables) }
     val settings by lazy { Settings(this) }
     val lastTrainScheduler by lazy { LastTrainScheduler(this) }
 

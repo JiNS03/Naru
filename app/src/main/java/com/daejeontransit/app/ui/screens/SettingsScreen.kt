@@ -65,7 +65,7 @@ fun SettingsScreen() {
         versions = listOfNotNull(
             "지하철 시간표 ${app.timetables.version()}",
             app.busNetwork.version()?.let { "버스 노선 $it" },
-        ).joinToString(" · ")
+        ).joinToString(" · ") + app.directions.attribution().takeIf { it.isNotBlank() }?.let { "\n길찾기: $it" }.orEmpty()
     }
 
     fun rescheduleAlerts() = scope.launch { app.lastTrainScheduler.rescheduleAll() }

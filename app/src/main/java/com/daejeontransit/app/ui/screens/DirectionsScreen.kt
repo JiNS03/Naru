@@ -55,7 +55,7 @@ fun DirectionsScreen(onOpenStop: (String) -> Unit) {
             Text("길찾기", style = MaterialTheme.typography.headlineMedium)
             Segmented(listOf(MODE_NEARBY to "내 주변", MODE_ROUTE to "목적지로 길찾기"), mode, onSelect = { mode = it })
         }
-        if (mode == MODE_NEARBY) NearbyContent(onOpenStop) else DestinationContent()
+        if (mode == MODE_NEARBY) NearbyContent(onOpenStop) else TripPlannerContent(onOpenStop)
     }
 }
 
@@ -68,7 +68,7 @@ private const val MODE_ROUTE = 1
  * 앱 안에서 경로를 계산하려면 별도 길찾기 API(ODsay, TMAP 등) 키가 필요해 다음 단계로 둔다.
  */
 @Composable
-private fun DestinationContent() {
+internal fun KakaoLinkContent() {
     val context = LocalContext.current
     val app = context.transitApp
     var query by rememberSaveable { mutableStateOf("") }
@@ -121,7 +121,7 @@ private fun DestinationContent() {
             item { NoticeBox("정류장 이름으로 찾거나, 버스 정류장을 즐겨찾기하면 여기에 바로 보여요.") }
         }
         items(list, key = { it.node }) { stop ->
-            TransitCard(onClick = { openKakaoRoute(context, stop) }) {
+            TransitCard(onClick = { if (stop.lat != null && stop.lng != null) openKakaoRoute(context, stop.name, stop.lat, stop.lng) }) {
                 Text(stop.name, style = MaterialTheme.typography.titleMedium)
                 Text(
                     listOfNotNull(stop.ars?.let { "정류장 번호 $it" }, "카카오맵으로 길찾기").joinToString(" · "),
@@ -140,14 +140,12 @@ private fun DestinationContent() {
 }
 
 /** 카카오맵 앱 대중교통 길찾기(출발지 생략 = 지금 위치). 앱이 없으면 웹 카카오맵. */
-private fun openKakaoRoute(context: Context, stop: BusStop) {
-    val lat = stop.lat ?: return
-    val lng = stop.lng ?: return
+internal fun openKakaoRoute(context: Context, name: String, lat: Double, lng: Double) {
     val app = Intent(Intent.ACTION_VIEW, Uri.parse("kakaomap://route?ep=$lat,$lng&by=PUBLICTRANSIT"))
     try {
         context.startActivity(app)
     } catch (e: ActivityNotFoundException) {
-        val name = URLEncoder.encode(stop.name, "UTF-8")
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://map.kakao.com/link/to/$name,$lat,$lng")))
+        val encoded = URLEncoder.encode(name, "UTF-8")
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://map.kakao.com/link/to/$encoded,$lat,$lng")))
     }
 }

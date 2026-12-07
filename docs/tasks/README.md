@@ -37,6 +37,7 @@ AGENTS.md 를 읽고, docs/tasks/T02-build-security.md 작업을 수행해.
 | [T08](T08-route-detail.md) | 노선 상세 (정류장 목록과 버스 위치) | T05, H7 | T07과 가능 | 진행 중 (노선 141개, 버스 위치 배포 확인. 노선 즐겨찾기·마이그레이션 제외, 실기기 확인 남음) |
 | [T09](T09-ui-polish.md) | UI 다듬기: 다크 모드, 큰 글씨, 접근성 | T01 | T05~T08과 가능 | 진행 중 (실기기 다크 모드·글꼴 200%·TalkBack 확인 남음) |
 | [T10](T10-public-release-check.md) | 공개 전 점검: 기록 비밀값 검사, 보안 문서 | T02, H2 | 마지막 | 대기 |
+| T11 | 앱 안 길찾기 (RAPTOR, OSM 보행로, 버스 실제 경로) — docs/directions.md | T06, T08 | 혼자 | 진행 중 (실기기 낮 시간 확인 남음) |
 
 ## 권장 순서
 

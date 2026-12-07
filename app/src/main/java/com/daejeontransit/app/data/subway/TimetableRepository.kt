@@ -49,6 +49,13 @@ class TimetableRepository(private val context: Context) {
         const val TAG = "TimetableRepository"
     }
 
+    /** 요일 종류([dayKey] = DayType.key)의 역·방향 출발 시각 (운행일 기준 분, 오름차순). 길찾기용. */
+    suspend fun departuresForDay(station: String, direction: Direction, dayKey: String): List<Int> {
+        val tf = load()
+        val clocks = tf.timetables[station]?.get(dayKey)?.get(direction.name).orEmpty()
+        return TimetableEngine.toDepartures(clocks).map { it.minuteOfServiceDay }
+    }
+
     suspend fun dayTypeFor(now: LocalDateTime): DayType {
         load()
         return TimetableEngine.dayType(TimetableEngine.serviceDate(now), holidays)

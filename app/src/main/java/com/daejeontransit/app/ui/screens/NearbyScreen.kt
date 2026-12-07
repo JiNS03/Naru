@@ -1,5 +1,12 @@
 package com.daejeontransit.app.ui.screens
 
+import androidx.compose.material3.TextButton
+import com.daejeontransit.app.data.location.isTrustworthy
+import com.daejeontransit.app.data.location.hasFineLocation
+import com.daejeontransit.app.data.location.LOCATION_PERMISSIONS
+import com.daejeontransit.app.data.location.freshLocation
+import com.daejeontransit.app.data.location.hasCoarseLocation
+import com.daejeontransit.app.data.location.lastKnownLocation
 import androidx.compose.ui.Alignment
 import com.daejeontransit.app.data.bus.BusNetworkMath
 import com.daejeontransit.app.ui.components.radiusLabel
@@ -82,7 +89,7 @@ private sealed interface NearbyState {
 
 /**
  * 내 주변: 지금 위치에서 가까운 버스 정류장을 지도와 거리순 목록으로 보여 준다.
- * - 대략적 위치(ACCESS_COARSE_LOCATION)만 요청한다.
+ * - 정확한 위치를 요청하고(사용자가 대략적 위치를 골라도 동작), 위치는 기기 안 계산에만 쓴다.
  * - 가까운 정류장 계산은 기기 안에서 한다. 프록시에는 정류장 번호로 도착 정보만 묻는다.
  * - 지도(카카오맵)는 키가 있을 때만 보인다. 지도 그림을 받을 때 카카오 서버가 보이는 지역을 알게 된다.
  * - 찾는 반경은 사용자가 고르고, 설정에 저장한다.
@@ -96,7 +103,7 @@ fun NearbyContent(onOpenStop: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val mapEnabled = BuildConfig.KAKAO_NATIVE_APP_KEY.isNotBlank()
     var state by remember {
-        mutableStateOf<NearbyState>(if (hasCoarse(context)) NearbyState.Locating else NearbyState.NeedPermission)
+        mutableStateOf<NearbyState>(if (hasCoarseLocation(context)) NearbyState.Locating else NearbyState.NeedPermission)
     }
     val radius by app.settings.nearbyRadiusMeters.collectAsState(initial = Settings.DEFAULT_RADIUS)
     var found by remember { mutableStateOf(emptyList<Pair<BusStop, Int>>()) }
@@ -104,11 +111,15 @@ fun NearbyContent(onOpenStop: (String) -> Unit) {
     val arrivals = remember { mutableStateMapOf<String, String>() }
 
     var locating by remember { mutableStateOf(false) }
+    /** 지금 보여 주는 위치의 오차(m). 모르면 null */
+    var accuracy by remember { mutableStateOf<Float?>(null) }
+    /** 지금 보여 주는 위치가 지난 위치(새 위치를 아직 못 받음)인지 */
+    var provisional by remember { mutableStateOf(false) }
+    var precise by remember { mutableStateOf(hasFineLocation(context)) }
 
     /**
-     * 실내에서 대략적 위치는 새로 받는 데 15초 넘게 걸리기도 해서(실측) 기다리지 않는다.
-     * 1) 휴대폰에 남아 있는 최근 위치와 앱에 저장한 마지막 위치 중 더 최신 것으로 지도·목록을 바로 보여 주고
-     * 2) 새 위치는 뒤에서 최대 10초 기다려, 30m 넘게 달라졌을 때만 옮긴다.
+     * 1) 휴대폰에 남은 위치가 최근(2분)이고 정확하면(150m) 그대로 쓰고, 아니면 지난 위치로 먼저 보여 준다.
+     * 2) 새 위치는 뒤에서 받는다 (정확한 위치면 GPS 포함, 최대 15초). 30m 넘게 달라졌을 때만 옮긴다.
      * 위치는 이 휴대폰(설정 저장소)에만 저장한다.
      */
     suspend fun locate() {
@@ -116,33 +127,41 @@ fun NearbyContent(onOpenStop: (String) -> Unit) {
             state = NearbyState.NoData
             return
         }
+        precise = hasFineLocation(context)
         locating = true
         val quick = lastKnownLocation(context)
         val saved = app.settings.lastLocation()
-        val best = when {
-            quick != null && (saved == null || quick.time >= saved.atMillis) -> quick.latitude to quick.longitude
-            saved != null -> saved.lat to saved.lng
-            else -> null
+        when {
+            quick != null && quick.isTrustworthy() -> {
+                state = NearbyState.Located(quick.latitude, quick.longitude)
+                accuracy = quick.accuracy
+                provisional = false
+            }
+            state !is NearbyState.Located -> {
+                val old = quick?.let { it.latitude to it.longitude } ?: saved?.let { it.lat to it.lng }
+                state = if (old != null) NearbyState.Located(old.first, old.second) else NearbyState.Locating
+                accuracy = null
+                provisional = old != null
+            }
         }
-        if (best != null) state = NearbyState.Located(best.first, best.second)
-        else if (state !is NearbyState.Located) state = NearbyState.Locating
-        quick?.let { app.settings.saveLocation(it.latitude, it.longitude) }
 
-        val fresh = freshLocation(context, timeoutMs = 10_000)
+        val fresh = freshLocation(context, timeoutMs = 15_000)
         locating = false
         val shown = state as? NearbyState.Located
         if (fresh != null) {
-            val moved = shown == null ||
+            val moved = shown == null || provisional ||
                 BusNetworkMath.distanceMeters(shown.lat, shown.lng, fresh.latitude, fresh.longitude) > 30
             if (moved) state = NearbyState.Located(fresh.latitude, fresh.longitude)
+            accuracy = fresh.accuracy.takeIf { fresh.hasAccuracy() }
+            provisional = false
             app.settings.saveLocation(fresh.latitude, fresh.longitude)
         } else if (shown == null) {
             state = NearbyState.NoLocation
         }
     }
 
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) scope.launch { locate() } else state = NearbyState.Denied
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.any { it }) scope.launch { locate() } else state = NearbyState.Denied
     }
 
     LaunchedEffect(Unit) { if (state == NearbyState.Locating) locate() }
@@ -171,24 +190,30 @@ fun NearbyContent(onOpenStop: (String) -> Unit) {
     Column(Modifier.fillMaxSize().background(TransitColors.Background)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (locating && state is NearbyState.Located) "지금 위치 확인 중…" else "가까운 버스 정류장",
+                locationStatus(locating, provisional, accuracy, precise),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f),
             )
             RadiusDropdown(selected = radius, onSelect = { r -> scope.launch { app.settings.setNearbyRadius(r) } })
         }
+        // 대략적 위치만 허용된 경우: 정확한 위치로 바꿀 수 있게 (안드로이드가 '정확한 위치 사용' 창을 띄운다)
+        if (!precise && hasCoarseLocation(context)) {
+            TextButton(onClick = { launcher.launch(LOCATION_PERMISSIONS) }, modifier = Modifier.padding(start = 8.dp)) {
+                Text("정확한 위치 허용하기")
+            }
+        }
         when (val s = state) {
             NearbyState.NeedPermission -> Message(
                 title = "가까운 정류장을 찾을게요",
-                body = "대략적인 위치만 쓰고, 가까운 정류장 계산은 휴대폰 안에서 해요. " +
+                body = "가까운 정류장 계산은 휴대폰 안에서 해요. 정확한 위치를 허용하면 지도에 내 위치가 정확히 나와요. " +
                     if (mapEnabled) "지도를 그릴 때는 카카오 서버가 보이는 지역을 알게 돼요." else "위치를 서버로 보내지 않아요.",
-                action = "위치 허용하기" to { launcher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+                action = "위치 허용하기" to { launcher.launch(LOCATION_PERMISSIONS) },
                 primary = true,
             )
             NearbyState.Denied -> Message(
                 title = "위치 권한이 없어요",
                 body = "위치 없이 쓰려면 검색 탭에서 정류장 이름이나 번호로 찾아 주세요.",
-                action = "다시 허용하기" to { launcher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+                action = "다시 허용하기" to { launcher.launch(LOCATION_PERMISSIONS) },
             )
             NearbyState.Locating -> Text("위치를 확인하는 중…", color = TransitColors.SubInk, modifier = Modifier.padding(20.dp))
             NearbyState.NoLocation -> Message(
@@ -265,40 +290,13 @@ private fun Message(title: String, body: String, action: Pair<String, () -> Unit
     }
 }
 
-private fun hasCoarse(context: Context): Boolean =
-    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-/** 휴대폰에 남아 있는 가장 최근 위치. 기다리지 않고 바로 돌려준다. */
-@SuppressLint("MissingPermission")
-private fun lastKnownLocation(context: Context): Location? {
-    if (!hasCoarse(context)) return null
-    val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-    return lm.getProviders(true).mapNotNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }.maxByOrNull { it.time }
-}
-
-/** 새 위치 한 번. [timeoutMs] 안에 못 받으면 null. */
-@SuppressLint("MissingPermission")
-private suspend fun freshLocation(context: Context, timeoutMs: Long): Location? {
-    if (!hasCoarse(context)) return null
-    val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-    if (!LocationManagerCompat.isLocationEnabled(lm)) return null
-    val enabled = lm.getProviders(true)
-    val provider = listOfNotNull(
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) LocationManager.FUSED_PROVIDER else null,
-        LocationManager.NETWORK_PROVIDER,
-        LocationManager.PASSIVE_PROVIDER,
-    ).firstOrNull { it in enabled } ?: return null
-    return withTimeoutOrNull(timeoutMs) {
-        suspendCancellableCoroutine<Location?> { cont ->
-            val signal = androidx.core.os.CancellationSignal()
-            cont.invokeOnCancellation { signal.cancel() }
-            try {
-                LocationManagerCompat.getCurrentLocation(lm, provider, signal, ContextCompat.getMainExecutor(context)) { cont.resume(it) }
-            } catch (e: SecurityException) {
-                cont.resume(null)
-            } catch (e: IllegalArgumentException) {
-                cont.resume(null)
-            }
-        }
-    }
+/** 위치 상태 한 줄: "내 위치 · 오차 ±20m", "지난 위치로 보여 주는 중 · 지금 위치 찾는 중…", "대략적인 위치 (정확한 위치를 허용하면 더 정확해요)" */
+internal fun locationStatus(locating: Boolean, provisional: Boolean, accuracy: Float?, precise: Boolean): String = when {
+    provisional && locating -> "지난 위치로 보여 주는 중 · 지금 위치 찾는 중…"
+    provisional -> "지난 위치예요 · 지금 위치를 못 찾았어요"
+    !precise -> "대략적인 위치예요 · 정확한 위치를 허용하면 더 정확해요"
+    accuracy != null -> "내 위치 · 오차 ±${accuracy.toInt()}m" + if (locating) " · 더 정확히 찾는 중…" else ""
+    locating -> "지금 위치 찾는 중…"
+    else -> "내 위치"
 }

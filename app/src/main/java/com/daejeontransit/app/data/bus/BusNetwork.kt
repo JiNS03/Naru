@@ -247,6 +247,11 @@ class BusNetworkRepository(private val context: Context) {
         return routeById[id]
     }
 
+    suspend fun routes(): List<BusRoute> = load()?.routes.orEmpty()
+
+    /** 노선의 경유 정류소ID(7자리) 순서 */
+    suspend fun routeStopIds(id: String): List<String> = load()?.routeStops?.get(id).orEmpty()
+
     suspend fun routeStops(id: String): List<BusStop> {
         val f = load() ?: return emptyList()
         return f.routeStops[id].orEmpty().mapNotNull { stopByNode[it] }
