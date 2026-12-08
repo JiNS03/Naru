@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 
 data class BusState(val data: StopArrivals? = null, val error: String? = null, val loading: Boolean = false)
 
@@ -45,6 +44,7 @@ class FavoritesViewModel(private val app: TransitApp) : ViewModel() {
     private var loadedServiceDate: LocalDate? = null
 
     init {
+        viewModelScope.launch { app.favorites.removeDuplicateSubway() }
         viewModelScope.launch { _isSample.value = app.timetables.isSample() }
         viewModelScope.launch {
             favorites.collect { list ->
@@ -96,7 +96,9 @@ class FavoritesViewModel(private val app: TransitApp) : ViewModel() {
     fun update(favorite: Favorite) = viewModelScope.launch { app.favorites.update(favorite); afterChange() }
     fun remove(favorite: Favorite) = viewModelScope.launch { app.favorites.remove(favorite); afterChange() }
     fun move(favorite: Favorite, delta: Int) = viewModelScope.launch { app.favorites.move(favorite, delta); afterChange() }
-    fun addGroup(name: String, start: LocalTime, end: LocalTime) =
-        viewModelScope.launch { app.favorites.addGroup(name, start, end); afterChange() }
+    fun addGroup(name: String, then: (Long) -> Unit = {}) =
+        viewModelScope.launch { then(app.favorites.addGroup(name)); afterChange() }
+    fun renameGroup(group: FavGroup, name: String) = viewModelScope.launch { app.favorites.renameGroup(group, name); afterChange() }
+    fun setGroup(favorite: Favorite, groupId: Long?) = viewModelScope.launch { app.favorites.setGroup(favorite, groupId); afterChange() }
     fun removeGroup(group: FavGroup) = viewModelScope.launch { app.favorites.removeGroup(group); afterChange() }
 }

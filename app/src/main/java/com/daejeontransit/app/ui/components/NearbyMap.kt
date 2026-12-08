@@ -143,7 +143,7 @@ fun NearbyMap(
         map.moveCamera(CameraUpdateFactory.newCenterPosition(center, zoomFor(radiusMeters)))
     }
 
-    AndroidView(factory = { mapView }, modifier = modifier)
+    AndroidView(factory = { TouchHoldFrame(it, mapView) }, modifier = modifier)
 }
 
 /** 이 확대 수준부터 정류장 이름을 보여 준다. */

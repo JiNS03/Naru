@@ -1,5 +1,6 @@
 package com.daejeontransit.app
 
+import com.daejeontransit.app.data.directions.TravelMode
 import com.daejeontransit.app.data.directions.Itinerary
 import com.daejeontransit.app.data.directions.Leg
 import com.daejeontransit.app.data.directions.Pattern
@@ -111,6 +112,17 @@ class RaptorEngineTest {
         assertEquals(hms(8, 25), train.endSec)
         assertEquals(1, r[0].transfers)
         assertEquals(hms(8, 25), r[0].arriveSec)
+    }
+
+    @Test fun `탈것을 고르면 다른 탈것은 타지 않는다`() {
+        val net = sampleNet()
+        val busOnly = RaptorEngine.plan(net, at(net, 0), at(net, 3), hms(8, 0), mode = TravelMode.BUS)
+        assertTrue(busOnly.flatMap { it.legs }.filterIsInstance<Leg.Ride>().all { net.patterns[it.pattern] is Pattern.Bus })
+        val subwayOnly = RaptorEngine.plan(net, at(net, 0), at(net, 3), hms(8, 0), mode = TravelMode.SUBWAY)
+        assertTrue(subwayOnly.flatMap { it.legs }.filterIsInstance<Leg.Ride>().all { net.patterns[it.pattern] is Pattern.Subway })
+        // 둘 다면 위 테스트처럼 버스 → 지하철 환승 경로가 나온다.
+        val all = RaptorEngine.plan(net, at(net, 0), at(net, 3), hms(8, 0), mode = TravelMode.ALL)
+        assertEquals(2, all[0].legs.count { it is Leg.Ride })
     }
 
     @Test fun `환승 여유 때문에 같은 분 열차를 놓치면 다음 열차`() {

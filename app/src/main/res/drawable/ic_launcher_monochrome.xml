@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 테마 아이콘(안드로이드 13+)용 단색 버전. 시스템이 색을 입힌다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M27,79.5h54a1.75,1.75 0,0 1,0 3.5H27a1.75,1.75 0,0 1,0 -3.5z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M37,70h8v7a2,2 0,0 1,-2 2h-4a2,2 0,0 1,-2 -2zM63,70h8v7a2,2 0,0 1,-2 2h-4a2,2 0,0 1,-2 -2z" />
+    <!-- 몸통에서 앞 유리를 뚫는다 -->
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M42,26h24a12,12 0,0 1,12 12v22a12,12 0,0 1,-12 12H42a12,12 0,0 1,-12 -12V38a12,12 0,0 1,12 -12zM41,37a6,6 0,0 0,-6 6v8a6,6 0,0 0,6 6h26a6,6 0,0 0,6 -6v-8a6,6 0,0 0,-6 -6z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M53,37h2v20h-2z" />
+</vector>

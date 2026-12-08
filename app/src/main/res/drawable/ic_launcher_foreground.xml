@@ -1,6 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 나루 앱 아이콘 초안: 버스 앞모습(파랑 바탕) + 1호선 초록 띠와 선로 = 버스·지하철 앱 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M38,34h32a6,6 0,0 1,6 6v22a6,6 0,0 1,-6 6H38a6,6 0,0 1,-6 -6V40a6,6 0,0 1,6 -6zM36,50h36v4H36zM42,70l-4,8h5l4,-8zM66,70l4,8h-5l-4,-8z" />
+    <!-- 선로 (1호선 초록, 바탕 위에서 잘 보이게 밝은 초록) -->
+    <path android:fillColor="#4CC9AE" android:pathData="M27,79.5h54a1.75,1.75 0,0 1,0 3.5H27a1.75,1.75 0,0 1,0 -3.5z" />
+    <!-- 바퀴 -->
+    <path android:fillColor="#1B2440" android:pathData="M37,68h8v9a2,2 0,0 1,-2 2h-4a2,2 0,0 1,-2 -2zM63,68h8v9a2,2 0,0 1,-2 2h-4a2,2 0,0 1,-2 -2z" />
+    <!-- 몸통 -->
+    <path android:fillColor="#FFFFFF" android:pathData="M42,26h24a12,12 0,0 1,12 12v22a12,12 0,0 1,-12 12H42a12,12 0,0 1,-12 -12V38a12,12 0,0 1,12 -12z" />
+    <!-- 행선지 표시 -->
+    <path android:fillColor="#FFC94D" android:pathData="M45,29.5h18a2,2 0,0 1,0 4H45a2,2 0,0 1,0 -4z" />
+    <!-- 앞 유리 -->
+    <path android:fillColor="#CFDCFF" android:pathData="M41,37h26a6,6 0,0 1,6 6v8a6,6 0,0 1,-6 6H41a6,6 0,0 1,-6 -6v-8a6,6 0,0 1,6 -6z" />
+    <!-- 앞 유리 가운데 칸막이 -->
+    <path android:fillColor="#FFFFFF" android:pathData="M53,37h2v20h-2z" />
+    <!-- 1호선 띠 -->
+    <path android:fillColor="#0B7A68" android:pathData="M30,59.5h48v4.5H30z" />
+    <!-- 전조등 -->
+    <path android:fillColor="#FFC94D" android:pathData="M38.5,67.5m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0M69.5,67.5m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
 </vector>

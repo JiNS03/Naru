@@ -50,7 +50,15 @@ data class LegLine(val kind: Kind, val points: List<Pair<Double, Double>>) {
 }
 
 /** 경로 결과를 화면에 쓰기 좋게 묶은 것 */
-data class PlannedTrip(val itinerary: Itinerary, val network: TransitNetwork, val serviceDayStart: LocalDateTime)
+data class PlannedTrip(
+    val itinerary: Itinerary,
+    val network: TransitNetwork,
+    val serviceDayStart: LocalDateTime,
+    /** 지금 시각 기준으로 탈 수 있는 경로인지. false 면 운행 시간을 무시하고 찾은 경로 모양 (시각은 추정) */
+    val runningNow: Boolean = true,
+    /** 탈것 구간마다 지금 운행 상태 (legs 의 Ride 순서) */
+    val statuses: List<LegStatus> = emptyList(),
+)
 
 /**
  * 앱 안 길찾기. 내장 데이터로 망을 만들고 [RaptorEngine] 으로 경로를 찾는다. 네트워크를 쓰지 않는다.
@@ -115,12 +123,24 @@ class DirectionsRepository(
         plan(Place(fromLat, fromLng, "지금 위치"), to, now)
 
     /** [origin] 이 역·정류장이면 node 를 채워 넘긴다 (그 노드에서 걷기 없이 출발). */
-    suspend fun plan(origin: Place, to: Place, now: LocalDateTime): List<PlannedTrip> {
+    /**
+     * 지금 탈 수 있는 경로를 먼저, 이어서 운행 시간을 무시하고 찾은 경로 모양을 붙인다 (같은 탈것 조합은 한 번만).
+     * 밤처럼 운행이 끝나도 "어떻게 가는지"는 보이고, 탈것마다 운행 종료·첫차를 [PlannedTrip.statuses] 로 알려 준다.
+     */
+    suspend fun plan(origin: Place, to: Place, now: LocalDateTime, mode: TravelMode = TravelMode.ALL): List<PlannedTrip> {
         val net = network(now) ?: return emptyList()
         val serviceDate = TimetableEngine.serviceDate(now)
         val departSec = TimetableEngine.minuteOfServiceDay(now) * 60 + now.second
-        val results = withContext(Dispatchers.Default) { RaptorEngine.plan(net, origin, to, departSec) }
-        return results.map { PlannedTrip(it, net, serviceDate.atStartOfDay()) }
+        val (live, shapes) = withContext(Dispatchers.Default) {
+            RaptorEngine.plan(net, origin, to, departSec, mode = mode) to
+                RaptorEngine.plan(net, origin, to, departSec, anytime = true, mode = mode)
+        }
+        fun combo(it: Itinerary) = it.legs.filterIsInstance<Leg.Ride>().map { r -> r.pattern }
+        val liveCombos = live.map(::combo).toSet()
+        val extra = shapes.filter { combo(it) !in liveCombos && combo(it).isNotEmpty() }
+        val start = serviceDate.atStartOfDay()
+        return live.map { PlannedTrip(it, net, start, runningNow = true, statuses = ServiceStatus.of(net, it)) } +
+            extra.map { PlannedTrip(it, net, start, runningNow = false, statuses = ServiceStatus.of(net, it)) }
     }
 
     /** 지도에 그릴 선. 버스는 실제 주행 경로, 경로가 없으면 정류장을 직선으로 잇는다. */

@@ -106,11 +106,12 @@ fun TripMap(lines: List<LegLine>, onError: (String) -> Unit, modifier: Modifier 
         }
         map.labelManager?.layer?.let { layer ->
             layer.removeAll()
+            // 출발은 파랑, 도착은 주황 (출발·도착 칸 아이콘과 같은 색)
             all.firstOrNull()?.let { (lat, lng) ->
-                layer.addLabel(LabelOptions.from(LatLng.from(lat, lng)).setStyles(LabelStyles.from(LabelStyle.from(dot((16 * density).toInt(), urgent, surface, density)).setApplyDpScale(false))))
+                layer.addLabel(LabelOptions.from(LatLng.from(lat, lng)).setStyles(LabelStyles.from(LabelStyle.from(dot((16 * density).toInt(), bus, surface, density)).setApplyDpScale(false))))
             }
             all.lastOrNull()?.let { (lat, lng) ->
-                layer.addLabel(LabelOptions.from(LatLng.from(lat, lng)).setStyles(LabelStyles.from(LabelStyle.from(dot((16 * density).toInt(), bus, surface, density)).setApplyDpScale(false))))
+                layer.addLabel(LabelOptions.from(LatLng.from(lat, lng)).setStyles(LabelStyles.from(LabelStyle.from(dot((18 * density).toInt(), urgent, surface, density)).setApplyDpScale(false))))
             }
         }
         if (all.size >= 2) {
@@ -118,7 +119,7 @@ fun TripMap(lines: List<LegLine>, onError: (String) -> Unit, modifier: Modifier 
         }
     }
 
-    AndroidView(factory = { mapView }, modifier = modifier)
+    AndroidView(factory = { TouchHoldFrame(it, mapView) }, modifier = modifier)
 }
 
 private fun dot(sizePx: Int, fill: Int, stroke: Int, density: Float): Bitmap {

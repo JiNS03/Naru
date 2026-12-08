@@ -38,8 +38,11 @@ sealed class Pattern {
     abstract val cumSec: IntArray
     abstract val name: String
 
-    /** [index] 번째 노드에서 [readyAt] 이후 탈 수 있는 출발 시각. 탈 수 없으면 null. */
-    abstract fun departure(index: Int, readyAt: Int): Int?
+    /**
+     * [index] 번째 노드에서 [readyAt] 이후 탈 수 있는 출발 시각. 탈 수 없으면 null.
+     * [anytime] 이면 첫차·막차를 무시하고 평소 간격으로 다닌다고 본다 (운행이 끝난 밤에도 경로 모양을 보여 주려고).
+     */
+    abstract fun departure(index: Int, readyAt: Int, anytime: Boolean = false): Int?
 
     class Bus(
         val routeId: String,
@@ -51,8 +54,9 @@ sealed class Pattern {
         val lastSec: Int,
         val intervalSec: Int,
     ) : Pattern() {
-        override fun departure(index: Int, readyAt: Int): Int? {
+        override fun departure(index: Int, readyAt: Int, anytime: Boolean): Int? {
             if (intervalSec <= 0) return null
+            if (anytime) return readyAt + intervalSec / 2
             val off = cumSec[index]
             val first = firstSec + off
             val last = lastSec + off
@@ -74,7 +78,14 @@ sealed class Pattern {
         /** 노드마다 그 역의 출발 시각 목록 (운행일 기준 초, 오름차순) */
         val departures: Array<IntArray>,
     ) : Pattern() {
-        override fun departure(index: Int, readyAt: Int): Int? {
+        /** 역마다 평소 열차 간격(초, 출발 간격의 중앙값). 운행 시간 무시 모드에서 쓴다. */
+        private val typicalHeadway: IntArray = IntArray(departures.size) { i ->
+            val d = departures[i]
+            if (d.size < 2) 600 else (1 until d.size).map { d[it] - d[it - 1] }.sorted()[(d.size - 1) / 2].coerceIn(60, 1800)
+        }
+
+        override fun departure(index: Int, readyAt: Int, anytime: Boolean): Int? {
+            if (anytime) return if (departures[index].isEmpty()) null else readyAt + typicalHeadway[index] / 2
             val deps = departures[index]
             var lo = 0
             var hi = deps.size
@@ -187,8 +198,19 @@ object RaptorEngine {
      * 환승 횟수마다 가장 빠른 경로를 구하고, 환승이 더 많은데 더 늦게 도착하는 것은 뺀다(파레토).
      * 걷기만으로 갈 만하면 그것도 넣는다. 도착이 빠른 순.
      */
-    fun plan(net: TransitNetwork, origin: Place, destination: Place, departSec: Int, maxResults: Int = 4): List<Itinerary> {
+    fun plan(
+        net: TransitNetwork,
+        origin: Place,
+        destination: Place,
+        departSec: Int,
+        maxResults: Int = 4,
+        /** 첫차·막차를 무시하고 경로 모양만 찾는다 (시각은 평소 간격 기준 추정) */
+        anytime: Boolean = false,
+        /** 탈 수 있는 탈것 (버스만 / 지하철만 / 둘 다) */
+        mode: TravelMode = TravelMode.ALL,
+    ): List<Itinerary> {
         val n = net.nodes.size
+        val usable = BooleanArray(net.patterns.size) { mode.allows(net.patterns[it]) }
         val inf = Int.MAX_VALUE
         val best = Array(MAX_ROUNDS + 1) { IntArray(n) { inf } }
         val parent = Array(MAX_ROUNDS + 1) { arrayOfNulls<Parent>(n) }
@@ -230,6 +252,7 @@ object RaptorEngine {
             for (i in 0 until n) if (marked[i]) {
                 for (pi in net.patternsAt[i]) {
                     val p = pi[0]
+                    if (!usable[p]) continue
                     val idx = pi[1]
                     val old = startAt[p]
                     if (old == null || idx < old) startAt[p] = idx
@@ -254,7 +277,7 @@ object RaptorEngine {
                     // 이 노드에서 더 일찍 출발하는 차를 탈 수 있으면 갈아탈 자리로 삼는다.
                     val ready = prev[node]
                     if (ready != inf) {
-                        val dep = pat.departure(i, ready)
+                        val dep = pat.departure(i, ready, anytime)
                         if (dep != null) {
                             val better = boardIdx < 0 ||
                                 dep - pat.cumSec[i] < boardDep - pat.cumSec[boardIdx]
@@ -373,5 +396,16 @@ object RaptorEngine {
             transfers = (rides - 1).coerceAtLeast(0),
             walkSec = walk,
         )
+    }
+}
+
+/** 길찾기에서 쓸 탈것. */
+enum class TravelMode(val label: String) {
+    ALL("모두"), BUS("버스만"), SUBWAY("지하철만");
+
+    fun allows(p: Pattern): Boolean = when (this) {
+        ALL -> true
+        BUS -> p is Pattern.Bus
+        SUBWAY -> p is Pattern.Subway
     }
 }

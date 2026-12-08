@@ -1,5 +1,7 @@
 package com.daejeontransit.app.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,10 +55,14 @@ fun rememberNow(): LocalDateTime {
     return now
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TransitCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    /** 길게 누르기 (즐겨찾기 카드의 빠른 메뉴 등) */
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val base = modifier
@@ -64,7 +70,11 @@ fun TransitCard(
         .clip(RoundedCornerShape(20.dp))
         .background(TransitColors.Surface)
     Column(
-        modifier = (if (onClick != null) base.clickable(onClick = onClick) else base)
+        modifier = when {
+            onLongClick != null -> base.combinedClickable(onClick = onClick ?: {}, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel)
+            onClick != null -> base.clickable(onClick = onClick)
+            else -> base
+        }
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,

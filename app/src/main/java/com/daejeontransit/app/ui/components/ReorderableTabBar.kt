@@ -7,10 +7,15 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,10 +61,9 @@ import kotlin.math.roundToInt
 data class TabItem(val route: String, val label: String, val icon: ImageVector)
 
 /**
- * 하단 탭. 탭을 꾹 누르면 순서 편집 모드가 되어 탭들이 살짝 흔들리고, 끌어서 좌우로 옮길 수 있다.
+ * 하단 탭. 탭을 꾹 누르면 순서 편집 모드가 되어 탭들이 살짝 흔들리고, 손을 떼지 않고 그대로 끌어서 좌우로 옮길 수 있다.
  * 위에 뜨는 "완료"를 누르면 [onReorder] 로 새 순서를 알린다.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ReorderableTabBar(
     tabs: List<TabItem>,
@@ -103,32 +107,54 @@ fun ReorderableTabBar(
                 .fillMaxWidth()
                 .height(72.dp)
                 .onSizeChanged { barWidth = it.width.coerceAtLeast(1) }
-                .pointerInput(editing) {
-                    if (!editing) return@pointerInput
+                .pointerInput(Unit) {
                     val cell = { barWidth.toFloat() / order.size.coerceAtLeast(1) }
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            dragIndex = (offset.x / cell()).toInt().coerceIn(0, order.lastIndex)
-                            dragOffset = 0f
+                    fun start(x: Float) {
+                        dragIndex = (x / cell()).toInt().coerceIn(0, order.lastIndex)
+                        dragOffset = 0f
+                    }
+                    fun moveBy(amount: Float) {
+                        if (dragIndex < 0) return
+                        dragOffset += amount
+                        val shift = (dragOffset / cell()).roundToInt()
+                        val target = (dragIndex + shift).coerceIn(0, order.lastIndex)
+                        if (target != dragIndex) {
+                            // 옆 칸을 넘으면 자리를 바꾸고, 손가락 위치는 유지되게 오프셋을 보정한다.
+                            order.add(target, order.removeAt(dragIndex))
+                            dragOffset -= (target - dragIndex) * cell()
+                            dragIndex = target
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        },
-                        onHorizontalDrag = { change, amount ->
-                            change.consume()
-                            if (dragIndex < 0) return@detectHorizontalDragGestures
-                            dragOffset += amount
-                            val shift = (dragOffset / cell()).roundToInt()
-                            val target = (dragIndex + shift).coerceIn(0, order.lastIndex)
-                            if (target != dragIndex) {
-                                // 옆 칸을 넘으면 자리를 바꾸고, 손가락 위치는 유지되게 오프셋을 보정한다.
-                                order.add(target, order.removeAt(dragIndex))
-                                dragOffset -= (target - dragIndex) * cell()
-                                dragIndex = target
+                        }
+                    }
+                    fun end() { dragIndex = -1; dragOffset = 0f }
+                    // 한 제스처 안에서 처리해야 꾹 누른 뒤 손을 떼지 않고 바로 끌 수 있다
+                    // (편집 상태가 바뀌어도 제스처가 끊기지 않게 키를 Unit 으로 둔다).
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val pointer = if (!editing) {
+                            val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            editing = true
+                            start(press.position.x)
+                            press.id
+                        } else {
+                            var started = false
+                            val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                                change.consume()
+                                start(down.position.x)
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                moveBy(over)
+                                started = true
                             }
-                        },
-                        onDragEnd = { dragIndex = -1; dragOffset = 0f },
-                        onDragCancel = { dragIndex = -1; dragOffset = 0f },
-                    )
+                            if (slop == null || !started) return@awaitEachGesture
+                            slop.id
+                        }
+                        drag(pointer) { change ->
+                            moveBy(change.positionChange().x)
+                            change.consume()
+                        }
+                        end()
+                    }
                 },
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
@@ -148,20 +174,14 @@ fun ReorderableTabBar(
                                 rotationZ = if (i % 2 == 0) wiggle else -wiggle
                             }
                         }
-                        .combinedClickable(
-                            onClick = { if (!editing) onSelect(tab.route) },
-                            onLongClick = {
-                                if (!editing) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    editing = true
-                                }
-                            },
-                            onLongClickLabel = "탭 순서 바꾸기",
+                        .clickable(
                             role = Role.Tab,
+                            onClick = { if (!editing) onSelect(tab.route) },
                         )
                         .semantics {
                             this.selected = selected
                             contentDescription = tab.label
+                            onLongClick(label = "탭 순서 바꾸기") { editing = true; true }
                         }
                         .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
