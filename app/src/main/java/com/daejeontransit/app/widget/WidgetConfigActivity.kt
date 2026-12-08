@@ -32,6 +32,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,7 +91,10 @@ class WidgetConfigActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
             TransitTheme(dark = dark) {
-                WidgetConfigScreen(widgetId, onDone = { save(widgetId, it) })
+                // 글자 기본색을 테마에 맞춘다 (없으면 어두운 모드에서 제목이 검게 나온다).
+                Surface(color = TransitColors.Background, contentColor = TransitColors.Ink) {
+                    WidgetConfigScreen(widgetId, onDone = { save(widgetId, it) })
+                }
             }
         }
     }

@@ -56,7 +56,7 @@ class WidgetConfigTest {
 
     @Test fun `위젯 높이에 맞는 줄 수`() {
         assertEquals(1, TransitWidget.rowsFor(110f))
-        assertEquals(4, TransitWidget.rowsFor(220f))
+        assertEquals(3, TransitWidget.rowsFor(221f))
         assertEquals(6, TransitWidget.rowsFor(500f))
     }
 }

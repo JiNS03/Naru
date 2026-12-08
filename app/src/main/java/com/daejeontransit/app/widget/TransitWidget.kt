@@ -57,8 +57,8 @@ class TransitWidget : GlanceAppWidget() {
         private val TALL = DpSize(250.dp, 220.dp)
         private val LARGE = DpSize(250.dp, 330.dp)
 
-        /** 위젯 높이에 들어가는 줄 수 (머리글 약 36dp, 한 줄 약 42dp) */
-        fun rowsFor(heightDp: Float): Int = ((heightDp - 36f) / 42f).toInt().coerceIn(1, WidgetConfig.MAX_ROWS)
+        /** 위젯 높이에 들어가는 줄 수 (머리글·여백 약 40dp, 한 줄 약 52dp, 실기기에서 잰 값) */
+        fun rowsFor(heightDp: Float): Int = ((heightDp - 40f) / 52f).toInt().coerceIn(1, WidgetConfig.MAX_ROWS)
     }
 
     override val sizeMode = SizeMode.Responsive(setOf(SMALL, MEDIUM, TALL, LARGE))
