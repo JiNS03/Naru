@@ -1,5 +1,17 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.widget.WidgetConfigActivity
+import com.daejeontransit.app.widget.WidgetConfig
+import com.daejeontransit.app.widget.TransitWidgetReceiver
+import com.daejeontransit.app.widget.TransitWidget
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.glance.appwidget.state.getAppWidgetState
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import android.content.Intent
+import android.content.Context
+import android.content.ComponentName
+import android.appwidget.AppWidgetManager
 import com.daejeontransit.app.data.fav.FavoriteType
 import com.daejeontransit.app.ui.components.RadiusDropdown
 import androidx.compose.foundation.background
@@ -65,6 +77,14 @@ fun SettingsScreen() {
     val favorites by app.favorites.favorites.collectAsState(initial = emptyList())
     var stations by remember { mutableStateOf(emptyList<String>()) }
     var pickingStation by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    /** 홈 화면에 놓인 위젯: (위젯 번호, 설정 요약) */
+    var widgets by remember { mutableStateOf(emptyList<Pair<Int, String>>()) }
+    // 위젯 설정 화면에서 돌아올 때마다 목록을 다시 읽는다.
+    LifecycleResumeEffect(Unit) {
+        val job = scope.launch { widgets = placedWidgets(context) }
+        onPauseOrDispose { job.cancel() }
+    }
     var versions by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         versions = listOfNotNull(
@@ -105,6 +125,30 @@ fun SettingsScreen() {
                     OutlinedButton(onClick = { scope.launch { stations = app.timetables.stations(); pickingStation = true } }) { Text("바꾸기") }
                 }
                 Help("지하철 탭을 열면 이 역부터 보여 줘요. 즐겨찾기에서 누른 역은 그 역으로 열려요.")
+            }
+        }
+        item {
+            Section("위젯") {
+                if (widgets.isEmpty()) {
+                    Text("홈 화면에 놓인 나루 위젯이 없어요.", style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk)
+                } else {
+                    widgets.forEachIndexed { i, (id, summary) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("위젯 ${i + 1}", style = MaterialTheme.typography.titleSmall)
+                                Text(summary, style = MaterialTheme.typography.bodySmall)
+                            }
+                            OutlinedButton(onClick = { openWidgetConfig(context, id) }) { Text("설정") }
+                        }
+                    }
+                }
+                val canPin = remember { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }
+                if (canPin) {
+                    OutlinedButton(onClick = {
+                        AppWidgetManager.getInstance(context).requestPinAppWidget(ComponentName(context, TransitWidgetReceiver::class.java), null, null)
+                    }) { Text("홈 화면에 위젯 추가") }
+                }
+                Help("위젯마다 띄울 즐겨찾기를 따로 고를 수 있어요. 홈 화면에서 위젯을 길게 눌러 설정을 열어도 돼요. 위젯을 누르면 버스 정보를 바로 새로 받아요.")
             }
         }
         item {
@@ -200,4 +244,20 @@ private fun <T> Chips(options: List<T>, selected: T, label: (T) -> String, onSel
             )
         }
     }
+}
+
+/** 홈 화면에 놓인 위젯 목록과 설정 요약 */
+private suspend fun placedWidgets(context: Context): List<Pair<Int, String>> = runCatching {
+    val manager = GlanceAppWidgetManager(context)
+    val groups = context.transitApp.favorites.allGroups()
+    manager.getGlanceIds(TransitWidget::class.java).map { id ->
+        val config = WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, id))
+        manager.getAppWidgetId(id) to config.summary(groups)
+    }
+}.getOrDefault(emptyList())
+
+private fun openWidgetConfig(context: Context, appWidgetId: Int) {
+    context.startActivity(
+        Intent(context, WidgetConfigActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId),
+    )
 }

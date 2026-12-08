@@ -29,6 +29,17 @@
             </intent-filter>
         </activity>
 
+        <!-- 위젯 설정 화면. 홈 화면 런처가 열어야 해서 exported=true, 받은 위젯 번호가 이 앱 위젯인지 안에서 확인한다. -->
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_label"
+            android:theme="@style/Theme.DaejeonTransit">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".widget.TransitWidgetReceiver"
             android:exported="true"

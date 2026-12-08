@@ -1,0 +1,265 @@
+package com.daejeontransit.app.widget
+
+import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.getAppWidgetState
+import androidx.glance.appwidget.state.updateAppWidgetState
+import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.lifecycle.lifecycleScope
+import com.daejeontransit.app.data.ThemeMode
+import com.daejeontransit.app.data.fav.Favorite
+import com.daejeontransit.app.data.fav.FavoriteType
+import com.daejeontransit.app.transitApp
+import com.daejeontransit.app.ui.components.BadgeKind
+import com.daejeontransit.app.ui.components.KindBadge
+import com.daejeontransit.app.ui.components.Segmented
+import com.daejeontransit.app.ui.theme.TransitColors
+import com.daejeontransit.app.ui.theme.TransitTheme
+import kotlinx.coroutines.launch
+
+/**
+ * 위젯 설정 화면. 홈 화면에 위젯을 놓을 때, 위젯을 길게 눌러 '설정'을 고를 때, 앱 설정 탭에서 열린다.
+ * 위젯마다 무엇을 띄울지 따로 저장한다.
+ */
+class WidgetConfigActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val widgetId = intent?.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+            ?: AppWidgetManager.INVALID_APPWIDGET_ID
+        // 기본값은 '취소': 설정하지 않고 나가면 런처가 새 위젯을 놓지 않는다.
+        setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+        // 다른 앱이 이 화면을 열어 남의 위젯 번호를 넘기지 못하게, 우리 위젯인지 확인한다.
+        val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID || info?.provider?.packageName != packageName) {
+            finish()
+            return
+        }
+        enableEdgeToEdge()
+        setContent {
+            val mode by transitApp.settings.themeMode.collectAsState(initial = ThemeMode.SYSTEM)
+            val dark = when (mode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            TransitTheme(dark = dark) {
+                WidgetConfigScreen(widgetId, onDone = { save(widgetId, it) })
+            }
+        }
+    }
+
+    private fun save(widgetId: Int, config: WidgetConfig) {
+        lifecycleScope.launch {
+            val glanceId = GlanceAppWidgetManager(this@WidgetConfigActivity).getGlanceIdBy(widgetId)
+            updateAppWidgetState(this@WidgetConfigActivity, glanceId) { config.write(it) }
+            TransitWidget().update(this@WidgetConfigActivity, glanceId)
+            setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+            finish()
+        }
+    }
+}
+
+@Composable
+private fun WidgetConfigScreen(widgetId: Int, onDone: (WidgetConfig) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val app = context.transitApp
+    val favorites by app.favorites.favorites.collectAsState(initial = emptyList())
+    val groups by app.favorites.groups.collectAsState(initial = emptyList())
+    var loaded by remember { mutableStateOf(false) }
+    var source by remember { mutableStateOf(WidgetSource.ORDER) }
+    var groupId by remember { mutableStateOf<Long?>(null) }
+    var picked by remember { mutableStateOf(emptyList<Long>()) }
+    var kind by remember { mutableStateOf(WidgetKind.ALL) }
+    var title by remember { mutableStateOf("") }
+    var showTime by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+
+    // 이미 있는 위젯이면 지금 설정을 불러온다.
+    LaunchedEffect(widgetId) {
+        runCatching {
+            val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(widgetId)
+            WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId))
+        }.getOrNull()?.let {
+            source = it.source; groupId = it.groupId; picked = it.picked; kind = it.kind; title = it.title; showTime = it.showTime
+        }
+        loaded = true
+    }
+    LaunchedEffect(groups, source) {
+        if (source == WidgetSource.GROUP && groupId == null) groupId = groups.firstOrNull()?.id
+    }
+
+    val config = WidgetConfig(source, groupId, picked, kind, title, showTime)
+    val preview = config.select(favorites)
+    val canSave = loaded && when (source) {
+        WidgetSource.GROUP -> groupId != null
+        WidgetSource.PICK -> picked.isNotEmpty()
+        WidgetSource.ORDER -> true
+    }
+
+    Column(Modifier.fillMaxSize().background(TransitColors.Background).statusBarsPadding().navigationBarsPadding()) {
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item {
+                Text("위젯 설정", style = MaterialTheme.typography.headlineMedium)
+                Text("이 위젯에 띄울 것을 골라요. 위젯마다 다르게 정할 수 있어요.", style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk)
+            }
+            item { Label("보여 줄 것") }
+            items(WidgetSource.entries) { s ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp))
+                        .background(if (source == s) TransitColors.PrimarySoft else TransitColors.Surface)
+                        .clickable { source = s }.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = source == s, onClick = { source = s })
+                    Column {
+                        Text(s.label, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            when (s) {
+                                WidgetSource.ORDER -> "즐겨찾기 화면 순서대로 위에서부터"
+                                WidgetSource.GROUP -> if (groups.isEmpty()) "즐겨찾기 화면에서 그룹을 먼저 만들어 주세요" else "고른 그룹의 즐겨찾기만"
+                                WidgetSource.PICK -> "원하는 것만 골라서, 고른 순서대로"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            if (source == WidgetSource.GROUP && groups.isNotEmpty()) {
+                item {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        groups.forEach { g ->
+                            FilterChip(selected = groupId == g.id, onClick = { groupId = g.id }, label = { Text(g.name) })
+                        }
+                    }
+                }
+            }
+            if (source != WidgetSource.PICK) {
+                item { Label("종류") }
+                item { Segmented(WidgetKind.entries.map { it to it.label }, kind, onSelect = { kind = it }) }
+            } else {
+                item {
+                    Label("즐겨찾기 고르기 (${picked.size}/${WidgetConfig.MAX_ROWS})")
+                    Text("누른 순서대로 위젯에 나와요. 위젯 크기에 따라 앞에서부터 보여요.", style = MaterialTheme.typography.bodySmall)
+                }
+                if (favorites.isEmpty()) item { Text("아직 즐겨찾기가 없어요.", color = TransitColors.SubInk) }
+                items(favorites, key = { it.id }) { fav ->
+                    val order = picked.indexOf(fav.id)
+                    PickRow(fav, order, enabled = order >= 0 || picked.size < WidgetConfig.MAX_ROWS) {
+                        picked = if (order >= 0) picked - fav.id else picked + fav.id
+                    }
+                }
+            }
+            item { Label("위젯 이름") }
+            item {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(WidgetConfig.MAX_TITLE) },
+                    placeholder = { Text(config.copy(title = "").header(groups)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("갱신 시각 보이기", style = MaterialTheme.typography.titleSmall)
+                        Text("위젯 오른쪽 위의 ↻ 12:30", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = showTime, onCheckedChange = { showTime = it })
+                }
+            }
+            item {
+                Text(
+                    if (preview.isEmpty()) "지금 설정으로는 보여 줄 즐겨찾기가 없어요."
+                    else "위젯에 나올 것: " + preview.take(WidgetConfig.MAX_ROWS).joinToString(", ") { it.title },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TransitColors.SubInk,
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().background(TransitColors.Surface).padding(16.dp)) {
+            Button(
+                onClick = { scope.launch { onDone(config) } },
+                enabled = canSave,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            ) { Text("위젯에 적용", fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+@Composable
+private fun PickRow(fav: Favorite, order: Int, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (order >= 0) TransitColors.PrimarySoft else TransitColors.Surface)
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        KindBadge(if (fav.type == FavoriteType.SUBWAY) BadgeKind.LINE1 else if (fav.routeFilter.isBlank()) BadgeKind.STOP else BadgeKind.ROUTE)
+        Text(fav.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1,
+            color = if (enabled) TransitColors.Ink else TransitColors.Faint)
+        Box(
+            Modifier.size(28.dp).clip(CircleShape).background(if (order >= 0) TransitColors.Primary else TransitColors.Track),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (order >= 0) Text("${order + 1}", color = TransitColors.OnPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TransitColors.SubInk)
+}
