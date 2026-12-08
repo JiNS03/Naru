@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.ui.components.ExpandableMap
 import androidx.compose.material3.TextButton
 import com.daejeontransit.app.data.location.isTrustworthy
 import com.daejeontransit.app.data.location.hasFineLocation
@@ -75,7 +76,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
-private const val MAX_RESULTS = 30
+private const val MAX_RESULTS = 200
 private const val ARRIVAL_LOOKUPS = 5
 
 private sealed interface NearbyState {
@@ -227,15 +228,17 @@ fun NearbyContent(onOpenStop: (String) -> Unit) {
             )
             is NearbyState.Located -> {
                 if (mapEnabled && mapError == null) {
-                    NearbyMap(
-                        lat = s.lat,
-                        lng = s.lng,
-                        radiusMeters = radius,
-                        stops = found.map { it.first },
-                        onStopClick = { onOpenStop(it.queryId) },
-                        onError = { mapError = it },
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp).fillMaxWidth().height(260.dp).clip(RoundedCornerShape(16.dp)),
-                    )
+                    ExpandableMap(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp).fillMaxWidth().height(260.dp).clip(RoundedCornerShape(16.dp))) { m ->
+                        NearbyMap(
+                            lat = s.lat,
+                            lng = s.lng,
+                            radiusMeters = radius,
+                            stops = found.map { it.first },
+                            onStopClick = { onOpenStop(it.queryId) },
+                            onError = { mapError = it },
+                            modifier = m,
+                        )
+                    }
                 }
                 mapError?.let { Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp)) { NoticeBox(it) } }
                 // 아래로 쓸어내리면 위치를 다시 찾고 도착 정보를 새로 받는다.

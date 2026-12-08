@@ -66,6 +66,9 @@ fun SubwayScreen(initialStation: String?, initialDirection: Direction?) {
 
     var stations by remember { mutableStateOf(emptyList<String>()) }
     var station by rememberSaveable { mutableStateOf(initialStation ?: "시청") }
+    // 즐겨찾기 등에서 역을 정해 열지 않았으면 기본 역(없으면 마지막에 본 역)으로 연다.
+    var startLoaded by rememberSaveable { mutableStateOf(initialStation != null) }
+    val defaultStation by app.settings.defaultStation.collectAsState(initial = null)
     var focus by rememberSaveable { mutableStateOf(initialDirection ?: Direction.BANSEOK) }
     var departures by remember { mutableStateOf<Map<Direction, List<Departure>>>(emptyMap()) }
     var dayLabel by remember { mutableStateOf("") }
@@ -78,7 +81,12 @@ fun SubwayScreen(initialStation: String?, initialDirection: Direction?) {
     LaunchedEffect(Unit) {
         stations = app.timetables.stations()
         isSample = app.timetables.isSample()
+        if (!startLoaded) {
+            app.settings.subwayStartStation()?.takeIf { it in stations }?.let { station = it }
+            startLoaded = true
+        }
     }
+    LaunchedEffect(station, startLoaded) { if (startLoaded) app.settings.setLastStation(station) }
     LaunchedEffect(serviceDate.year) {
         holidaysOutdated = app.timetables.missingHolidayYears(serviceDate).isNotEmpty()
     }
@@ -116,6 +124,18 @@ fun SubwayScreen(initialStation: String?, initialDirection: Direction?) {
     val focusList = TimetableEngine.upcoming(departures[focus].orEmpty(), now)
     val all = departures[focus].orEmpty()
 
+    if (pickerOpen) {
+        StationPickerSheet(
+            stations = stations,
+            current = station,
+            defaultStation = defaultStation,
+            favoriteStations = favorites.filter { it.type == FavoriteType.SUBWAY }.map { it.placeKey }.toSet(),
+            onPick = { station = it; pickerOpen = false },
+            onSetDefault = { name -> scope.launch { app.settings.setDefaultStation(name) } },
+            onDismiss = { pickerOpen = false },
+        )
+    }
+
     LazyColumn(
         Modifier.fillMaxSize().background(TransitColors.Background),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 16.dp),
@@ -137,13 +157,10 @@ fun SubwayScreen(initialStation: String?, initialDirection: Direction?) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("${station}역", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        if (station == defaultStation) Text("기본 역 · ", color = TransitColors.Primary, fontSize = 13.sp)
                         Text("변경 ▾", color = TransitColors.SubInk, fontSize = 14.sp)
                     }
-                    DropdownMenu(expanded = pickerOpen, onDismissRequest = { pickerOpen = false }) {
-                        stations.forEach { s ->
-                            DropdownMenuItem(text = { Text("${s}역") }, onClick = { station = s; pickerOpen = false })
-                        }
-                    }
+
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.data.fav.FavoriteType
 import com.daejeontransit.app.ui.components.RadiusDropdown
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -60,6 +61,10 @@ fun SettingsScreen() {
     val lead by s.lastTrainLeadMinutes.collectAsState(initial = Settings.DEFAULT_LEAD)
     val radius by s.nearbyRadiusMeters.collectAsState(initial = Settings.DEFAULT_RADIUS)
     val recent by s.recentSearches.collectAsState(initial = emptyList())
+    val defaultStation by s.defaultStation.collectAsState(initial = null)
+    val favorites by app.favorites.favorites.collectAsState(initial = emptyList())
+    var stations by remember { mutableStateOf(emptyList<String>()) }
+    var pickingStation by remember { mutableStateOf(false) }
     var versions by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         versions = listOfNotNull(
@@ -90,6 +95,16 @@ fun SettingsScreen() {
                 OutlinedButton(onClick = { scope.launch { s.setTabOrder(Settings.DEFAULT_TAB_ORDER) } }) { Text("기본 순서로 되돌리기") }
                 Label("즐겨찾기에서 처음 보일 분류")
                 Chips(FavoriteKind.entries, favKind, { it.label }) { scope.launch { s.setFavoriteKind(it) } }
+            }
+        }
+        item {
+            Section("지하철") {
+                Label("기본 역")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(defaultStation?.let { "${it}역" } ?: "정하지 않음 · 마지막에 본 역으로 열려요", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { scope.launch { stations = app.timetables.stations(); pickingStation = true } }) { Text("바꾸기") }
+                }
+                Help("지하철 탭을 열면 이 역부터 보여 줘요. 즐겨찾기에서 누른 역은 그 역으로 열려요.")
             }
         }
         item {
@@ -141,6 +156,17 @@ fun SettingsScreen() {
                 Text(versions, style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk)
             }
         }
+    }
+    if (pickingStation) {
+        StationPickerSheet(
+            stations = stations,
+            current = defaultStation,
+            defaultStation = defaultStation,
+            favoriteStations = favorites.filter { it.type == FavoriteType.SUBWAY }.map { it.placeKey }.toSet(),
+            onPick = { name -> scope.launch { s.setDefaultStation(name) }; pickingStation = false },
+            onSetDefault = { name -> scope.launch { s.setDefaultStation(name) } },
+            onDismiss = { pickingStation = false },
+        )
     }
 }
 

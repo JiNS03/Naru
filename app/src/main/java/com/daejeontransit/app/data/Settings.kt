@@ -44,6 +44,22 @@ class Settings(private val context: Context) {
     private val locAtKey = longPreferencesKey("last_location_at")
     private val recentKey = stringPreferencesKey("recent_searches")
     private val tabOrderKey = stringPreferencesKey("tab_order")
+    private val defaultStationKey = stringPreferencesKey("subway_default_station")
+    private val lastStationKey = stringPreferencesKey("subway_last_station")
+
+    /** 지하철 탭에서 고정으로 먼저 열 역. 없으면 null */
+    val defaultStation: Flow<String?> = context.dataStore.data.map { it[defaultStationKey] }
+
+    /** 지하철 탭을 열 때 보여 줄 역: 기본 역 → 마지막에 본 역 → null(앱 기본값) */
+    suspend fun subwayStartStation(): String? = context.dataStore.data.first().let { it[defaultStationKey] ?: it[lastStationKey] }
+
+    suspend fun setDefaultStation(name: String?) {
+        context.dataStore.edit { if (name == null) it.remove(defaultStationKey) else it[defaultStationKey] = name }
+    }
+
+    suspend fun setLastStation(name: String) {
+        context.dataStore.edit { it[lastStationKey] = name }
+    }
 
     /** 하단 탭 순서 (탭 route 목록). 저장값에 없는 탭은 기본 순서대로 뒤에 붙이고, 없어진 탭은 뺀다. */
     val tabOrder: Flow<List<String>> = context.dataStore.data.map { p ->

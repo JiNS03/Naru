@@ -1,5 +1,8 @@
 package com.daejeontransit.app
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.ExitTransition
 import kotlinx.coroutines.launch
 import com.daejeontransit.app.ui.components.TabItem
 import com.daejeontransit.app.ui.components.ReorderableTabBar
@@ -183,7 +186,17 @@ private fun AppContent(startRoute: String, deepLink: Intent?, onDeepLinkHandled:
                 )
             },
         ) { padding ->
-            NavHost(nav, startDestination = startRoute, modifier = Modifier.padding(padding)) {
+            NavHost(
+                nav,
+                startDestination = startRoute,
+                modifier = Modifier.padding(padding),
+                // 기본 효과(0.7초 겹쳐 사라지기)는 탭을 옮길 때 이전 화면이 잔상처럼 남았다.
+                // 새 화면만 짧게 나타나고 이전 화면은 바로 사라지게 한다.
+                enterTransition = { fadeIn(tween(120)) },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { fadeIn(tween(120)) },
+                popExitTransition = { ExitTransition.None },
+            ) {
                 composable("favorites") {
                     FavoritesScreen(
                         onOpenSearch = { nav.openTab("search") },

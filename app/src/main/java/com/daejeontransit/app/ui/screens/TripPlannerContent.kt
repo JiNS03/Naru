@@ -1,5 +1,25 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.ui.components.Segmented
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.foundation.border
+import com.daejeontransit.app.ui.components.ExpandableMap
+import com.daejeontransit.app.data.directions.TravelMode
+import com.daejeontransit.app.data.directions.LegStatus
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.alpha
+import androidx.compose.material.icons.filled.TripOrigin
+import androidx.compose.material.icons.filled.Subway
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import com.daejeontransit.app.data.location.isTrustworthy
 import com.daejeontransit.app.data.location.hasFineLocation
 import com.daejeontransit.app.data.location.LOCATION_PERMISSIONS
@@ -109,6 +129,11 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
     var hasPermission by remember { mutableStateOf(hasCoarseLocation(context)) }
     var precise by remember { mutableStateOf(hasFineLocation(context)) }
     var trips by remember { mutableStateOf<List<PlannedTrip>?>(null) }
+    var mode by rememberSaveable { mutableStateOf(TravelMode.ALL) }
+    /** 목록 위 지도에 보여 줄 경로 (카드를 누르기 전에도 지도가 보이게) */
+    var preview by remember { mutableStateOf(0) }
+    var previewLines by remember { mutableStateOf(emptyList<LegLine>()) }
+    var previewMapError by remember { mutableStateOf<String?>(null) }
     var planning by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Int?>(null) }
     var ready by remember { mutableStateOf<Boolean?>(null) }
@@ -184,18 +209,27 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
     fun keyOf(o: DestOption?): String? = o?.let {
         if (it.node == CURRENT_NODE) "cur:${(it.lat * 3000).toInt()},${(it.lng * 3000).toInt()}" else "n:${it.node}"
     }
-    LaunchedEffect(keyOf(from), keyOf(to)) {
+    LaunchedEffect(keyOf(from), keyOf(to), mode) {
         val o = from ?: return@LaunchedEffect
         val d = to ?: return@LaunchedEffect
         if (o.node != CURRENT_NODE && o.node == d.node) { trips = emptyList(); return@LaunchedEffect }
         planning = true
         selected = null
+        preview = 0
         trips = app.directions.plan(
             Place(o.lat, o.lng, o.name, o.node.takeIf { it >= 0 }),
             Place(d.lat, d.lng, d.name, d.node.takeIf { it >= 0 }),
             LocalDateTime.now(),
+            mode,
         )
         planning = false
+    }
+    val previewTrip = trips?.getOrNull(preview)
+    LaunchedEffect(previewTrip) {
+        val t = previewTrip ?: run { previewLines = emptyList(); return@LaunchedEffect }
+        val o = from ?: return@LaunchedEffect
+        val d = to ?: return@LaunchedEffect
+        previewLines = app.directions.lines(t, o.lat to o.lng, d.lat to d.lng)
     }
 
     fun pick(o: DestOption) {
@@ -275,6 +309,16 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                 }
             }
         }
+        if (editing == null && dest != null) {
+            item {
+                // 버스만 / 지하철만 / 모두
+                Segmented(
+                    TravelMode.entries.map { it to it.label },
+                    mode,
+                    onSelect = { mode = it },
+                )
+            }
+        }
         if (editing != null) {
             item {
                 OutlinedTextField(
@@ -292,7 +336,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
             }
             if (query.isBlank() && hasPermission) {
                 item {
-                    OptionRow(DestOption("지금 위치", "내 위치 (${locationStatus(locating, provisional, myAccuracy, precise)})", 0.0, 0.0, CURRENT_NODE)) {
+                    OptionRow(DestOption("지금 위치", locationStatus(locating, provisional, myAccuracy, precise), 0.0, 0.0, CURRENT_NODE)) {
                         pick(DestOption("지금 위치", "내 위치", 0.0, 0.0, CURRENT_NODE))
                     }
                 }
@@ -314,7 +358,23 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     }
                 }
                 else -> {
-                    itemsIndexed(trips!!) { i, t -> TripCard(t, onClick = { selected = i }) }
+                    val all = trips!!
+                    val liveCount = all.count { it.runningNow }
+                    // 카드를 누르지 않아도 고른 경로(처음엔 맨 위)를 지도로 보여 준다.
+                    if (BuildConfig.KAKAO_NATIVE_APP_KEY.isNotBlank() && previewMapError == null && previewLines.isNotEmpty()) {
+                        item(key = "preview-map") {
+                            ExpandableMap(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(16.dp))) { m ->
+                                TripMap(lines = previewLines, onError = { previewMapError = it }, modifier = m)
+                            }
+                        }
+                    }
+                    // 지금 갈 수 있는 경로를 먼저, 운행이 끝나 지금은 못 타는 경로는 참고로 아래에.
+                    if (liveCount == 0) item { NoticeBox("지금은 운행이 끝났어요. 경로와 첫차 시각을 참고하세요.") }
+                    if (liveCount > 0) item { SectionLabel("지금 갈 수 있는 경로") }
+                    itemsIndexed(all) { i, t ->
+                        if (i == liveCount && liveCount > 0) SectionLabel("운행이 끝난 탈것이 있는 경로", modifier = Modifier.padding(bottom = 8.dp))
+                        TripCard(t, onClick = { selected = i }, onShowOnMap = { preview = i }, onMap = i == preview)
+                    }
                     item {
                         Text(
                             "버스 시간은 배차 간격으로 추정해요. 첫 버스는 경로를 열면 실시간으로 보여 줘요.",
@@ -328,27 +388,69 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
     }
 }
 
+/** 출발·도착 한 줄: 왼쪽에 출발 점 / 도착 핀, 고르는 중이면 바탕색 */
 @Composable
 private fun EndpointRow(label: String, value: String, sub: String?, active: Boolean, placeholder: Boolean = false, onClick: () -> Unit) {
+    val isOrigin = label == "출발"
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
-            .background(if (active) TransitColors.PrimarySoft else Color.Transparent).padding(horizontal = 8.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "$label 바꾸기", onClick = onClick)
+            .background(if (active) TransitColors.PrimarySoft else Color.Transparent)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "$label, $value" },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) TransitColors.Primary else TransitColors.SubInk)
+        Icon(
+            if (isOrigin) Icons.Filled.TripOrigin else Icons.Filled.Place,
+            contentDescription = null,
+            tint = if (isOrigin) TransitColors.Primary else TransitColors.Urgent,
+            modifier = Modifier.size(22.dp),
+        )
         Column(Modifier.weight(1f)) {
-            Text(value, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (placeholder) TransitColors.SubInk else TransitColors.Ink)
-            if (!sub.isNullOrBlank()) Text(sub, style = MaterialTheme.typography.bodySmall)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) TransitColors.Primary else TransitColors.SubInk)
+            Text(
+                value,
+                fontSize = 17.sp,
+                fontWeight = if (placeholder) FontWeight.Normal else FontWeight.Bold,
+                color = if (placeholder) TransitColors.SubInk else TransitColors.Ink,
+                maxLines = 1,
+            )
+            if (!sub.isNullOrBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
     }
 }
 
 @Composable
 private fun OptionRow(o: DestOption, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)) {
-        Text(o.name, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Text(o.sub, style = MaterialTheme.typography.bodySmall)
+    val isCurrent = o.node == CURRENT_NODE
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).background(if (isCurrent) TransitColors.PrimarySoft else TransitColors.Surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                when {
+                    isCurrent -> Icons.Filled.MyLocation
+                    o.sub == "1호선" -> Icons.Filled.Subway
+                    else -> Icons.Filled.DirectionsBus
+                },
+                contentDescription = null,
+                tint = when {
+                    isCurrent -> TransitColors.Primary
+                    o.sub == "1호선" -> TransitColors.Line1
+                    else -> TransitColors.SubInk
+                },
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(o.name, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(o.sub, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
@@ -369,9 +471,21 @@ private fun rideLabel(p: Pattern): String = when (p) {
     is Pattern.Subway -> "1호선"
 }
 
-/** 경로 후보 카드: 총 시간, 도착 시각, 환승·걷기, 탈것 순서 */
+/** 구간 종류별 색·아이콘 (지도 선 색과 같다) */
+private data class LegLook(val icon: ImageVector, val color: Color, val soft: Color, val label: String)
+
 @Composable
-private fun TripCard(trip: PlannedTrip, onClick: () -> Unit) {
+private fun lookOf(trip: PlannedTrip, leg: Leg): LegLook = when (leg) {
+    is Leg.Walk -> LegLook(Icons.AutoMirrored.Filled.DirectionsWalk, TransitColors.SubInk, TransitColors.Track, "걷기")
+    is Leg.Ride -> when (val p = trip.network.patterns[leg.pattern]) {
+        is Pattern.Bus -> LegLook(Icons.Filled.DirectionsBus, TransitColors.Primary, TransitColors.PrimarySoft, p.name)
+        is Pattern.Subway -> LegLook(Icons.Filled.Subway, TransitColors.Line1, TransitColors.Line1Soft, "1호선")
+    }
+}
+
+/** 경로 후보 카드: 큰 소요 시간·도착 시각, 구간 비율 막대, 구간 순서, 탈것별 운행 상태 */
+@Composable
+private fun TripCard(trip: PlannedTrip, onClick: () -> Unit, onShowOnMap: () -> Unit, onMap: Boolean) {
     val it = trip.itinerary
     val rides = it.legs.filterIsInstance<Leg.Ride>()
     val chain = it.legs.joinToString(" → ") { leg ->
@@ -380,40 +494,127 @@ private fun TripCard(trip: PlannedTrip, onClick: () -> Unit) {
             is Leg.Ride -> rideLabel(trip.network.patterns[leg.pattern])
         }
     }
-    val spoken = "${minutes(it.durationSec)}분, ${clock(it.arriveSec)} 도착, 환승 ${it.transfers}번, $chain"
-    TransitCard(onClick = onClick, modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = spoken }) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("${minutes(it.durationSec)}분", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text("  ${clock(it.arriveSec)} 도착", style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk)
+    val statusText = rides.zip(trip.statuses).joinToString(", ") { (r, st) -> "${rideLabel(trip.network.patterns[r.pattern])} ${st.text}" }
+    val spoken = if (trip.runningNow) "${minutes(it.durationSec)}분, ${clock(it.arriveSec)} 도착, 환승 ${it.transfers}번, $chain, $statusText"
+    else "지금은 운행이 끝난 경로, 약 ${minutes(it.durationSec)}분, 환승 ${it.transfers}번, $chain, $statusText"
+    TransitCard(
+        onClick = onClick,
+        // 운행이 끝난 경로는 흐리게 보여 지금 갈 수 있는 경로와 구분한다.
+        // 위 지도에 보이는 경로는 파란 테두리
+        modifier = Modifier.alpha(if (trip.runningNow) 1f else 0.78f)
+            .then(if (onMap) Modifier.border(2.dp, TransitColors.Primary, RoundedCornerShape(20.dp)) else Modifier)
+            .semantics(mergeDescendants = true) { contentDescription = spoken },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+                Text(
+                    if (trip.runningNow) "${minutes(it.durationSec)}" else "약 ${minutes(it.durationSec)}",
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (trip.runningNow) TransitColors.Ink else TransitColors.SubInk,
+                )
+                Text("분", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 3.dp))
+                if (trip.runningNow) {
+                    Text(
+                        "${clock(it.arriveSec)} 도착",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TransitColors.SubInk,
+                        modifier = Modifier.padding(start = 10.dp, bottom = 4.dp),
+                    )
+                }
+            }
+            if (!trip.runningNow) Badge("운행 종료", TransitColors.UrgentSoft, TransitColors.UrgentInk)
+            IconButton(onClick = onShowOnMap) {
+                Icon(
+                    Icons.Outlined.Map,
+                    contentDescription = if (onMap) "지도에 보이는 경로" else "이 경로를 지도에 보기",
+                    tint = if (onMap) TransitColors.Primary else TransitColors.Faint,
+                )
+            }
         }
         Text(
             listOfNotNull(
-                if (rides.isEmpty()) "걷기만" else "환승 ${it.transfers}번",
+                if (rides.isEmpty()) "걷기만" else if (it.transfers == 0) "환승 없음" else "환승 ${it.transfers}번",
                 "걷기 ${minutes(it.walkSec)}분",
             ).joinToString(" · "),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
+            color = TransitColors.SubInk,
         )
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            it.legs.forEach { leg -> LegChip(trip, leg) }
+        ModeBar(trip)
+        // 구간 순서: 아이콘 + 이름 + 분
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            it.legs.forEachIndexed { i, leg ->
+                if (i > 0) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = TransitColors.Faint, modifier = Modifier.size(18.dp))
+                LegChip(trip, leg)
+            }
+        }
+        if (rides.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TransitColors.Background).padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                rides.zip(trip.statuses).forEach { (r, st) -> StatusRow(trip, r, st) }
+            }
+        }
+    }
+}
+
+/** 구간마다 걸리는 시간 비율로 칠한 막대. 짧은 구간도 보이도록 최소 폭을 둔다. */
+@Composable
+private fun ModeBar(trip: PlannedTrip) {
+    val legs = trip.itinerary.legs
+    Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        legs.forEach { leg ->
+            val sec = (leg.endSec - leg.startSec).coerceAtLeast(1)
+            Box(Modifier.weight(sec.toFloat().coerceAtLeast(120f)).fillMaxHeight().background(lookOf(trip, leg).color))
         }
     }
 }
 
 @Composable
 private fun LegChip(trip: PlannedTrip, leg: Leg) {
-    val (text, bg, fg) = when (leg) {
-        is Leg.Walk -> Triple("걷기 ${minutes(leg.endSec - leg.startSec)}", TransitColors.Background, TransitColors.SubInk)
-        is Leg.Ride -> when (val p = trip.network.patterns[leg.pattern]) {
-            is Pattern.Bus -> Triple(p.name, TransitColors.PrimarySoft, TransitColors.Primary)
-            is Pattern.Subway -> Triple("1호선", TransitColors.Line1Soft, TransitColors.Line1)
-        }
+    val look = lookOf(trip, leg)
+    val text = when (leg) {
+        is Leg.Walk -> "${minutes(leg.endSec - leg.startSec)}분"
+        is Leg.Ride -> look.label
     }
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(look.soft).padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(look.icon, contentDescription = null, tint = look.color, modifier = Modifier.size(16.dp))
+        Text(text, color = look.color, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** 탈것 하나의 지금 운행 상태: 초록 점(운행 중) / 주황 점(운행 종료·운행 전) */
+@Composable
+private fun StatusRow(trip: PlannedTrip, ride: Leg.Ride, status: LegStatus) {
+    val look = lookOf(trip, ride)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(if (status.running) TransitColors.Line1 else TransitColors.Urgent))
+        Text(look.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = look.color)
+        Text(
+            status.text,
+            fontSize = 14.sp,
+            color = if (status.running) TransitColors.Ink else TransitColors.UrgentInk,
+        )
+    }
+}
+
+@Composable
+private fun Badge(text: String, bg: Color, fg: Color) {
     Text(
         text,
         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 8.dp, vertical = 4.dp),
         color = fg,
         fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
     )
 }
 
@@ -458,31 +659,68 @@ private fun TripDetail(
     LazyColumn(
         Modifier.fillMaxSize().background(TransitColors.Background),
         contentPadding = PaddingValues(start = 12.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "경로 목록으로") }
-                Column {
-                    Text("${minutes(it.durationSec)}분 · ${clock(it.arriveSec)} 도착", style = MaterialTheme.typography.titleMedium)
-                    Text("$originName → ${dest.name} · 환승 ${it.transfers}번 · 걷기 ${minutes(it.walkSec)}분", style = MaterialTheme.typography.bodySmall)
+                Text("$originName → ${dest.name}", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            }
+        }
+        item {
+            // 요약 카드: 큰 시간, 도착, 환승·걷기, 구간 막대
+            Column(Modifier.padding(start = 8.dp)) {
+                TransitCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                if (trip.runningNow) "${minutes(it.durationSec)}" else "약 ${minutes(it.durationSec)}",
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text("분", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 2.dp, bottom = 4.dp))
+                            if (trip.runningNow) {
+                                Text("${clock(it.arriveSec)} 도착", color = TransitColors.SubInk, modifier = Modifier.padding(start = 10.dp, bottom = 5.dp))
+                            }
+                        }
+                        if (!trip.runningNow) Badge("운행 종료", TransitColors.UrgentSoft, TransitColors.UrgentInk)
+                    }
+                    Text(
+                        listOf(if (it.transfers == 0) "환승 없음" else "환승 ${it.transfers}번", "걷기 ${minutes(it.walkSec)}분").joinToString(" · "),
+                        color = TransitColors.SubInk,
+                    )
+                    ModeBar(trip)
                 }
             }
         }
         if (BuildConfig.KAKAO_NATIVE_APP_KEY.isNotBlank() && mapError == null && lines.isNotEmpty()) {
             item {
-                TripMap(
-                    lines = lines,
-                    onError = { mapError = it },
-                    modifier = Modifier.padding(start = 8.dp).fillMaxWidth().height(240.dp).clip(RoundedCornerShape(16.dp)),
-                )
+                ExpandableMap(Modifier.padding(start = 8.dp).fillMaxWidth().height(260.dp).clip(RoundedCornerShape(16.dp))) { m ->
+                    TripMap(lines = lines, onError = { mapError = it }, modifier = m)
+                }
             }
         }
         item {
+            // 단계별 안내: 왼쪽에 구간 색 세로선이 이어진다.
             Column(Modifier.padding(start = 8.dp)) {
-                it.legs.forEachIndexed { i, leg ->
-                    StepRow(trip, leg, isFirstBus = leg == firstBus, live = live, dest = dest, originName = originName, onOpenStop = onOpenStop)
-                    if (i < it.legs.lastIndex) ThinDivider()
+                TransitCard {
+                    it.legs.forEachIndexed { i, leg ->
+                        StepRow(
+                            trip, leg,
+                            isFirstBus = leg == firstBus, live = live, dest = dest, originName = originName,
+                            isLast = i == it.legs.lastIndex, onOpenStop = onOpenStop,
+                        )
+                    }
+                    // 도착 지점
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Filled.Place, contentDescription = null, tint = TransitColors.Urgent, modifier = Modifier.size(24.dp))
+                        }
+                        Text(
+                            "${dest.name} 도착" + if (trip.runningNow) " · ${clock(it.arriveSec)}" else "",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                    }
                 }
             }
         }
@@ -503,21 +741,28 @@ private fun TripDetail(
 }
 
 @Composable
-private fun StepRow(trip: PlannedTrip, leg: Leg, isFirstBus: Boolean, live: String?, dest: DestOption, originName: String, onOpenStop: (String) -> Unit) {
+private fun StepRow(
+    trip: PlannedTrip,
+    leg: Leg,
+    isFirstBus: Boolean,
+    live: String?,
+    dest: DestOption,
+    originName: String,
+    isLast: Boolean,
+    onOpenStop: (String) -> Unit,
+) {
     val net = trip.network
+    val look = lookOf(trip, leg)
     when (leg) {
         is Leg.Walk -> {
             val from = leg.from?.let { net.nodes[it].name } ?: originName
             val to = leg.to?.let { net.nodes[it].name } ?: dest.name
             Step(
-                badge = "걷기",
-                badgeBg = TransitColors.Background,
-                badgeFg = TransitColors.SubInk,
-                title = "$to 까지 걷기 ${minutes(leg.endSec - leg.startSec)}분",
-                lines = listOf(
-                    "$from 에서 출발 · ${clock(leg.startSec)}",
-                    if (leg.onStreets) "실제 보행로 기준" else "직선거리 기준 추정",
-                ),
+                look = look,
+                time = if (trip.runningNow) clock(leg.startSec) else null,
+                title = "${from}에서 걷기 ${minutes(leg.endSec - leg.startSec)}분",
+                lines = listOf("${to}까지 · " + if (leg.onStreets) "실제 보행로 기준" else "직선거리 기준 추정"),
+                dashed = true,
             )
         }
         is Leg.Ride -> {
@@ -526,27 +771,29 @@ private fun StepRow(trip: PlannedTrip, leg: Leg, isFirstBus: Boolean, live: Stri
             val alight = net.nodes[pat.nodes[leg.alightIndex]]
             val count = leg.alightIndex - leg.boardIndex
             val wait = minutes(leg.startSec - leg.readySec)
+            val rideNo = trip.itinerary.legs.filterIsInstance<Leg.Ride>().indexOf(leg)
+            val status = trip.statuses.getOrNull(rideNo)
             when (pat) {
                 is Pattern.Bus -> Step(
-                    badge = pat.name,
-                    badgeBg = TransitColors.PrimarySoft,
-                    badgeFg = TransitColors.Primary,
-                    title = "${board.name} 에서 ${pat.name}번 타기",
+                    look = look,
+                    time = if (trip.runningNow) clock(leg.startSec) else null,
+                    title = "${board.name}에서 ${pat.name}번 타기",
+                    status = status,
                     lines = listOfNotNull(
-                        "${count}정거장 · ${alight.name} 에서 내리기 · ${clock(leg.endSec)} 도착 예상",
-                        "탑승 ${clock(leg.startSec)} 예상 (기다림 약 ${wait}분, 배차 간격 기준)",
-                        if (isFirstBus) live ?: "실시간 정보 불러오는 중…" else null,
+                        "${count}정거장 · ${alight.name}에서 내리기" + if (trip.runningNow) " (${clock(leg.endSec)})" else "",
+                        if (trip.runningNow) "기다림 약 ${wait}분 · 배차 간격 기준 예상" else "약 ${minutes(leg.endSec - leg.startSec)}분 탑승",
                     ),
+                    highlight = if (isFirstBus && status?.running != false) live ?: "실시간 정보 불러오는 중…" else null,
                     onClick = board.stopId?.let { id -> { onOpenStop(id) } },
                 )
                 is Pattern.Subway -> Step(
-                    badge = "1호선",
-                    badgeBg = TransitColors.Line1Soft,
-                    badgeFg = TransitColors.Line1,
-                    title = "${board.name} 에서 ${pat.name.removePrefix("1호선 ")} 타기",
+                    look = look,
+                    time = if (trip.runningNow) clock(leg.startSec) else null,
+                    title = "${board.name}에서 ${pat.name.removePrefix("1호선 ")} 타기",
+                    status = status,
                     lines = listOf(
-                        "${count}개 역 · ${alight.name} 에서 내리기 · ${clock(leg.endSec)} 도착",
-                        "${clock(leg.startSec)} 출발 (시간표) · 기다림 ${wait}분",
+                        "${count}개 역 · ${alight.name}에서 내리기" + if (trip.runningNow) " (${clock(leg.endSec)})" else "",
+                        if (trip.runningNow) "시간표 열차 · 기다림 ${wait}분" else "약 ${minutes(leg.endSec - leg.startSec)}분 탑승",
                     ),
                 )
             }
@@ -554,18 +801,58 @@ private fun StepRow(trip: PlannedTrip, leg: Leg, isFirstBus: Boolean, live: Stri
     }
 }
 
+/**
+ * 단계 한 칸: 왼쪽 원 아이콘과 그 아래로 이어지는 구간 색 세로선, 오른쪽에 시각·제목·설명.
+ * [status] 는 운행 상태 줄(점 색으로 운행 중/종료 구분), [highlight] 는 실시간 정보처럼 눈에 띄게 보일 줄.
+ */
 @Composable
-private fun Step(badge: String, badgeBg: Color, badgeFg: Color, title: String, lines: List<String>, onClick: (() -> Unit)? = null) {
+private fun Step(
+    look: LegLook,
+    time: String?,
+    title: String,
+    lines: List<String>,
+    status: LegStatus? = null,
+    highlight: String? = null,
+    dashed: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 12.dp),
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+            .then(if (onClick != null) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.clip(RoundedCornerShape(8.dp)).background(badgeBg).padding(horizontal = 8.dp, vertical = 4.dp)) {
-            Text(badge, color = badgeFg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.width(32.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(32.dp).clip(CircleShape).background(look.soft), contentAlignment = Alignment.Center) {
+                Icon(look.icon, contentDescription = null, tint = look.color, modifier = Modifier.size(18.dp))
+            }
+            // 구간 선: 걷기는 점선 느낌으로 얇게, 탈것은 굵게
+            Box(
+                Modifier.width(if (dashed) 2.dp else 5.dp).weight(1f).padding(vertical = 2.dp)
+                    .clip(RoundedCornerShape(3.dp)).background(if (dashed) look.color.copy(alpha = 0.45f) else look.color),
+            )
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+        Column(Modifier.weight(1f).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (time != null) Text(time, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TransitColors.SubInk)
+                if (look.label != "걷기") Badge(look.label, look.soft, look.color)
+            }
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            status?.let { st ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (st.running) TransitColors.Line1 else TransitColors.Urgent))
+                    Text(st.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (st.running) TransitColors.Ink else TransitColors.UrgentInk)
+                }
+            }
+            highlight?.let {
+                Text(
+                    it,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(TransitColors.PrimarySoft).padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = TransitColors.Primary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk) }
         }
     }
 }

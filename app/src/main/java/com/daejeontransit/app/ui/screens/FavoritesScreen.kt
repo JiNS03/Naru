@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.data.fav.FavGroup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.IconButton
@@ -74,7 +75,6 @@ private const val ALL = -1L
 private const val KIND_ALL = 0
 private const val KIND_SUBWAY = 1
 private const val KIND_BUS = 2
-private const val AUTO = -2L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,7 +94,7 @@ fun FavoritesScreen(
     val now = rememberNow()
     val requestNotifications = LocalRequestNotifications.current
 
-    var selected by rememberSaveable { mutableStateOf(AUTO) }
+    var selected by rememberSaveable { mutableStateOf(ALL) }
     var kind by rememberSaveable { mutableStateOf(KIND_ALL) }
     var kindLoaded by rememberSaveable { mutableStateOf(false) }
     // 처음 열 때는 설정에서 고른 기본 분류(전체/지하철/버스)로 보여 준다.
@@ -115,11 +115,15 @@ fun FavoritesScreen(
     }
     var editMode by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Favorite?>(null) }
-    var managingGroups by remember { mutableStateOf(false) }
+    var quick by remember { mutableStateOf<Favorite?>(null) }
+    var groupAction by remember { mutableStateOf<FavGroup?>(null) }
+    var renaming by remember { mutableStateOf<FavGroup?>(null) }
+    // 새 그룹 만들기. 즐겨찾기 카드에서 눌렀으면 만든 뒤 그 즐겨찾기를 바로 넣는다.
+    var creatingFor by remember { mutableStateOf<Favorite?>(null) }
+    var creating by remember { mutableStateOf(false) }
 
-    val minuteOfDay = now.hour * 60 + now.minute
-    val activeGroupId = FavoriteRepository.activeGroup(groups, minuteOfDay)?.id
-    val effective = if (selected == AUTO) activeGroupId ?: ALL else selected
+    // 지운 그룹을 고른 채로 남아 있으면 목록이 텅 빈 것처럼 보였다. 없는 그룹이면 전체로 돌아간다.
+    val effective = if (selected != ALL && groups.none { it.id == selected }) ALL else selected
     val inGroup = if (effective == ALL) favorites else favorites.filter { it.groupId == effective }
     val visible = when (kind) {
         KIND_SUBWAY -> inGroup.filter { it.type == FavoriteType.SUBWAY }
@@ -141,7 +145,6 @@ fun FavoritesScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("즐겨찾기", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-                if (editMode) TextButton(onClick = { managingGroups = true }) { Text("그룹 관리") }
                 TextButton(onClick = { editMode = !editMode }) {
                     Text(if (editMode) "완료" else "편집", fontWeight = FontWeight.SemiBold)
                 }
@@ -159,37 +162,46 @@ fun FavoritesScreen(
             }
         }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val options = groups.map { it.id to it.name } + (ALL to "전체")
-                if (groups.isNotEmpty()) {
-                    Segmented(options, effective, onSelect = { selected = it })
-                }
-                Spacer(Modifier.weight(1f))
-                Text("$dayType 시간표 · ${now.format(DateTimeFormatter.ofPattern("HH:mm"))}", style = MaterialTheme.typography.bodySmall)
-            }
+            // 그룹: 눌러서 고르고, + 로 만들고, 길게 눌러 이름 바꾸기·삭제. 카드를 길게 누르면 그룹을 옮긴다.
+            GroupChipsRow(
+                groups = groups,
+                counts = favorites.groupingBy { it.groupId }.eachCount(),
+                total = favorites.size,
+                selected = effective,
+                allId = ALL,
+                onSelect = { selected = it },
+                onLongPress = { groupAction = it },
+                onAdd = { creatingFor = null; creating = true },
+            )
         }
         item {
-            // 지하철과 버스를 나눠 보기. 그룹(집/학원)과 함께 쓸 수 있다.
-            Segmented(
-                listOf(KIND_ALL to "전체 ${inGroup.size}", KIND_SUBWAY to "지하철 ${inGroup.count { it.type == FavoriteType.SUBWAY }}", KIND_BUS to "버스 ${inGroup.count { it.type == FavoriteType.BUS_STOP }}"),
-                kind,
-                onSelect = { kind = it },
-            )
+            // 지하철과 버스를 나눠 보기. 그룹과 함께 쓸 수 있다.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Segmented(
+                    listOf(KIND_ALL to "전체 ${inGroup.size}", KIND_SUBWAY to "지하철 ${inGroup.count { it.type == FavoriteType.SUBWAY }}", KIND_BUS to "버스 ${inGroup.count { it.type == FavoriteType.BUS_STOP }}"),
+                    kind,
+                    onSelect = { kind = it },
+                )
+                Spacer(Modifier.weight(1f))
+                Text("$dayType · ${now.format(DateTimeFormatter.ofPattern("HH:mm"))}", style = MaterialTheme.typography.bodySmall)
+            }
         }
         if (isSample) item { NoticeBox("지금은 예시 시간표예요. 실제 시간표로 바꾸는 방법은 README를 보세요.") }
         if (visible.isEmpty()) {
             item {
                 TransitCard {
                     Text(
-                        when (kind) {
-                            KIND_SUBWAY -> "지하철 즐겨찾기가 없어요"
-                            KIND_BUS -> "버스 즐겨찾기가 없어요"
+                        when {
+                            effective != ALL && favorites.isNotEmpty() -> "이 그룹은 비어 있어요"
+                            kind == KIND_SUBWAY -> "지하철 즐겨찾기가 없어요"
+                            kind == KIND_BUS -> "버스 즐겨찾기가 없어요"
                             else -> "아직 즐겨찾기가 없어요"
                         },
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        when (kind) {
+                        if (effective != ALL && favorites.isNotEmpty()) "전체에서 즐겨찾기 카드를 길게 눌러 이 그룹에 넣어 보세요."
+                        else when (kind) {
                             KIND_SUBWAY -> "지하철 탭에서 방향 카드의 별표를 눌러 추가하세요."
                             KIND_BUS -> "정류장 화면이나 노선 화면에서 별표를 눌러 추가하세요. 버스 한 대만 보고 싶으면 노선 옆 별표를 누르세요."
                             else -> "지하철 탭, 정류장 화면, 노선 화면에서 별표를 눌러 추가하세요."
@@ -208,9 +220,10 @@ fun FavoritesScreen(
                     FavoriteType.BUS_STOP -> onOpenStop(fav.placeKey)
                 }
             }
+            val onLong: () -> Unit = { quick = fav }
             when (fav.type) {
-                FavoriteType.SUBWAY -> SubwayFavoriteCard(fav, subway[fav.id].orEmpty(), now, editMode, onClick)
-                FavoriteType.BUS_STOP -> BusFavoriteCard(fav, bus[fav.placeKey], editMode, onClick)
+                FavoriteType.SUBWAY -> SubwayFavoriteCard(fav, subway[fav.id].orEmpty(), now, editMode, onClick, onLong)
+                FavoriteType.BUS_STOP -> BusFavoriteCard(fav, bus[fav.placeKey], editMode, onClick, onLong)
             }
         }
     }
@@ -226,25 +239,59 @@ fun FavoritesScreen(
             onMove = { delta -> vm.move(fav, delta) },
         )
     }
-    if (managingGroups) {
-        GroupManagerDialog(
+    quick?.let { fav ->
+        FavoriteQuickSheet(
+            favorite = fav,
             groups = groups,
-            onAdd = { name, start, end -> vm.addGroup(name, start, end) },
-            onRemove = { vm.removeGroup(it) },
-            onDismiss = { managingGroups = false },
+            onPickGroup = { vm.setGroup(fav, it); quick = null },
+            onNewGroup = { creatingFor = fav; creating = true; quick = null },
+            onEdit = { editing = fav; quick = null },
+            onDismiss = { quick = null },
+        )
+    }
+    if (creating) {
+        GroupNameDialog(
+            title = "새 그룹",
+            onConfirm = { name ->
+                val target = creatingFor
+                vm.addGroup(name) { id ->
+                    if (target != null) vm.setGroup(target, id)
+                    selected = id
+                }
+                creating = false
+                creatingFor = null
+            },
+            onDismiss = { creating = false; creatingFor = null },
+        )
+    }
+    groupAction?.let { g ->
+        GroupActionDialog(
+            group = g,
+            count = favorites.count { it.groupId == g.id },
+            onRename = { renaming = g; groupAction = null },
+            onDelete = { vm.removeGroup(g); if (selected == g.id) selected = ALL; groupAction = null },
+            onDismiss = { groupAction = null },
+        )
+    }
+    renaming?.let { g ->
+        GroupNameDialog(
+            title = "그룹 이름 바꾸기",
+            initial = g.name,
+            onConfirm = { vm.renameGroup(g, it); renaming = null },
+            onDismiss = { renaming = null },
         )
     }
 }
 
 @Composable
-private fun SubwayFavoriteCard(fav: Favorite, departures: List<Departure>, now: LocalDateTime, editMode: Boolean, onClick: () -> Unit) {
+private fun SubwayFavoriteCard(fav: Favorite, departures: List<Departure>, now: LocalDateTime, editMode: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val direction = Direction.valueOf(fav.direction ?: Direction.BANSEOK.name)
     val upcoming = TimetableEngine.upcoming(departures, now, 2)
     val catchable = TimetableEngine.firstCatchable(departures, now, fav.walkMinutes)
     val last = TimetableEngine.lastTrain(departures)
     val minsToLast = last?.let { TimetableEngine.minutesUntil(it, now) }
 
-    TransitCard(onClick = onClick) {
+    TransitCard(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "그룹 옮기기") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             KindBadge(BadgeKind.LINE1)
             Text(fav.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -254,8 +301,13 @@ private fun SubwayFavoriteCard(fav: Favorite, departures: List<Departure>, now: 
                     Text("막차 ${minsToLast}분 전", color = TransitColors.Urgent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+        // 제목을 바꾸지 않았으면 제목에 역·방향이 이미 있으니 아래 줄에서는 빼고, 바꿨으면 한 번만 보여 준다.
+        val renamed = !fav.title.startsWith(fav.placeKey)
         if (upcoming.isEmpty()) {
-            Text("${fav.placeKey}역 · ${direction.label} · 오늘 운행이 끝났어요", style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk)
+            Text(
+                (if (renamed) "${fav.placeKey}역 ${direction.shortLabel} · " else "") + "오늘 운행이 끝났어요",
+                style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk,
+            )
         } else {
             val first = upcoming[0]
             val mins = TimetableEngine.minutesUntil(first, now)
@@ -263,8 +315,8 @@ private fun SubwayFavoriteCard(fav: Favorite, departures: List<Departure>, now: 
                 "도보 ${fav.walkMinutes}분 · " + leaveLabel(TimetableEngine.minutesUntilLeave(it, now, fav.walkMinutes), it.clock)
             }
             ArrivalRow(
-                title = "${fav.placeKey}역 · ${direction.label}",
-                subtitle = if (fav.walkMinutes > 0) leave else "${first.clock} 출발",
+                title = if (renamed) "${fav.placeKey}역 ${direction.shortLabel} · ${first.clock}" else "${first.clock} 출발",
+                subtitle = if (fav.walkMinutes > 0) leave else upcoming.getOrNull(1)?.let { "다음 열차 ${it.clock}" },
                 big = minutesLabel(mins),
                 small = upcoming.getOrNull(1)?.let { "다음 ${TimetableEngine.minutesUntil(it, now)}분" },
                 urgent = mins <= 3,
@@ -281,10 +333,10 @@ private fun SubwayFavoriteCard(fav: Favorite, departures: List<Departure>, now: 
 }
 
 @Composable
-private fun BusFavoriteCard(fav: Favorite, state: BusState?, editMode: Boolean, onClick: () -> Unit) {
+private fun BusFavoriteCard(fav: Favorite, state: BusState?, editMode: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     rememberNow() // 매초 다시 그려 남은 시간을 줄인다
     val routes = parseRouteFilter(fav.routeFilter)
-    TransitCard(onClick = onClick) {
+    TransitCard(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "그룹 옮기기") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             KindBadge(if (routes.isEmpty()) BadgeKind.STOP else BadgeKind.ROUTE)
             Text(fav.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -304,9 +356,11 @@ private fun BusFavoriteCard(fav: Favorite, state: BusState?, editMode: Boolean, 
             arrivals.isNotEmpty() -> arrivals.forEachIndexed { i, a ->
                 if (i > 0) ThinDivider()
                 val t = clock.text(a, data?.fetchedAt)
+                // 노선 하나만 고른 즐겨찾기는 제목에 노선 번호가 있으니 줄에는 방면만 쓴다.
+                val single = routes.size == 1
                 ArrivalRow(
-                    title = a.routeNo,
-                    subtitle = a.destination?.let { "$it 방면" },
+                    title = if (single) a.destination?.let { "$it 방면" } ?: a.routeNo else a.routeNo,
+                    subtitle = if (single) null else a.destination?.let { "$it 방면" },
                     big = t.big,
                     // 차고지 대기 중이면 남은 정류장 대신 "차고지 대기 · 배차 간격 기준 예상"
                     small = if (a.isWaitingAtGarage) t.note else a.stopsAway?.let { "${it}정거장 전" },

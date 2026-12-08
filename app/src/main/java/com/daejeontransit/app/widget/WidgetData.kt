@@ -5,7 +5,6 @@ import com.daejeontransit.app.data.bus.sortedForDisplay
 import com.daejeontransit.app.data.bus.matchesRouteFilter
 import com.daejeontransit.app.data.bus.parseRouteFilter
 import android.content.Context
-import com.daejeontransit.app.data.fav.FavoriteRepository
 import com.daejeontransit.app.data.fav.FavoriteType
 import com.daejeontransit.app.data.subway.Direction
 import com.daejeontransit.app.data.subway.TimetableEngine
@@ -37,10 +36,8 @@ object WidgetData {
     suspend fun load(context: Context, maxRows: Int = 3): WidgetState {
         val app = context.transitApp
         val now = LocalDateTime.now()
-        val groups = app.favorites.allGroups()
-        val active = FavoriteRepository.activeGroup(groups, now.hour * 60 + now.minute)
-        val all = app.favorites.all()
-        val favs = (if (active != null) all.filter { it.groupId == active.id } else all).ifEmpty { all }.take(maxRows)
+        // 즐겨찾기 순서대로 앞의 몇 개를 보여 준다 (그룹 시간대 자동 전환은 없앴다).
+        val favs = app.favorites.all().take(maxRows)
 
         var nextChange: LocalDateTime? = null
         val rows = favs.map { fav ->
@@ -96,7 +93,7 @@ object WidgetData {
             }
         }
         return WidgetState(
-            header = active?.name ?: "즐겨찾기",
+            header = "즐겨찾기",
             updatedAt = now.format(DateTimeFormatter.ofPattern("HH:mm")) + " 기준",
             rows = rows,
             nextChange = nextChange,
