@@ -19,7 +19,9 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.background
+import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
@@ -28,56 +30,81 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.color.ColorProvider
 import com.daejeontransit.app.MainActivity
+import com.daejeontransit.app.data.fav.FavoriteType
+import com.daejeontransit.app.transitApp
 import com.daejeontransit.app.ui.theme.DarkTransitPalette
 import com.daejeontransit.app.ui.theme.LightTransitPalette
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 // 앱 테마(TransitPalette)와 같은 값. 시스템 다크 모드를 따른다.
 private val Ink = ColorProvider(day = LightTransitPalette.ink, night = DarkTransitPalette.ink)
 private val Sub = ColorProvider(day = LightTransitPalette.subInk, night = DarkTransitPalette.subInk)
 private val Urgent = ColorProvider(day = LightTransitPalette.urgent, night = DarkTransitPalette.urgent)
 private val Bg = ColorProvider(day = LightTransitPalette.surface, night = DarkTransitPalette.surface)
+private val Line = ColorProvider(day = LightTransitPalette.divider, night = DarkTransitPalette.divider)
 
 class TransitWidget : GlanceAppWidget() {
     companion object {
         private val SMALL = DpSize(110.dp, 110.dp)
         private val MEDIUM = DpSize(250.dp, 110.dp)
+        private val TALL = DpSize(250.dp, 220.dp)
+        private val LARGE = DpSize(250.dp, 330.dp)
+
+        /** 위젯 높이에 들어가는 줄 수 (머리글·여백 약 40dp, 한 줄 약 52dp, 실기기에서 잰 값) */
+        fun rowsFor(heightDp: Float): Int = ((heightDp - 40f) / 52f).toInt().coerceIn(1, WidgetConfig.MAX_ROWS)
     }
 
-    override val sizeMode = SizeMode.Responsive(setOf(SMALL, MEDIUM))
+    override val sizeMode = SizeMode.Responsive(setOf(SMALL, MEDIUM, TALL, LARGE))
+
+    override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val state = WidgetData.load(context)
-        WidgetUpdater.scheduleTick(context, state.nextChange)
+        val config = WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, id))
+        // 가장 큰 크기에 맞춰 한 번만 계산하고, 크기별로 앞에서부터 잘라 보여 준다.
+        val state = WidgetData.load(context, config)
+        WidgetUpdater.scheduleTick(context, id, state.nextChange)
         provideContent { WidgetContent(context, state) }
     }
 }
 
 @Composable
 private fun WidgetContent(context: Context, state: WidgetState) {
-    val small = LocalSize.current.width < 200.dp
+    val size = LocalSize.current
+    val small = size.width < 200.dp
     Column(
-        GlanceModifier.fillMaxSize().background(Bg).cornerRadius(22.dp).padding(14.dp)
+        GlanceModifier.fillMaxSize().background(Bg).cornerRadius(22.dp).padding(horizontal = 14.dp, vertical = 12.dp)
             .clickable(actionRunCallback<RefreshAction>()),
     ) {
-        Row(GlanceModifier.fillMaxWidth()) {
-            Text(state.header, style = TextStyle(color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold), modifier = GlanceModifier.defaultWeight())
-            if (!small) Text(state.updatedAt, style = TextStyle(color = Sub, fontSize = 12.sp))
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                state.header,
+                style = TextStyle(color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                modifier = GlanceModifier.defaultWeight(),
+            )
+            if (state.showTime) Text("↻ ${state.updatedAt}", style = TextStyle(color = Sub, fontSize = 11.sp))
         }
         if (state.rows.isEmpty()) {
             Spacer(GlanceModifier.height(8.dp))
-            Text("앱에서 즐겨찾기를 추가하세요", style = TextStyle(color = Sub, fontSize = 13.sp))
+            Text(
+                if (state.noFavorites) "앱에서 즐겨찾기를 추가하세요" else "보여 줄 즐겨찾기가 없어요. 위젯을 길게 눌러 설정을 바꿔 보세요.",
+                style = TextStyle(color = Sub, fontSize = 13.sp),
+            )
             return@Column
         }
         if (small) {
             SmallRow(context, state.rows.first())
         } else {
-            state.rows.forEach { row ->
-                Spacer(GlanceModifier.height(8.dp))
+            val rows = state.rows.take(TransitWidget.rowsFor(size.height.value))
+            rows.forEachIndexed { i, row ->
+                if (i > 0) Spacer(GlanceModifier.fillMaxWidth().height(1.dp).background(Line))
                 MediumRow(context, row)
             }
         }
@@ -94,11 +121,11 @@ private fun openIntent(context: Context, row: WidgetRow): Intent =
 
 @Composable
 private fun SmallRow(context: Context, row: WidgetRow) {
-    Column(GlanceModifier.fillMaxSize().clickable(actionStartActivity(openIntent(context, row)))) {
+    Column(GlanceModifier.fillMaxSize().padding(top = 4.dp).clickable(actionStartActivity(openIntent(context, row)))) {
         Text(row.title, style = TextStyle(color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
         Text(row.subtitle, style = TextStyle(color = Sub, fontSize = 12.sp), maxLines = 1)
         Spacer(GlanceModifier.defaultWeight())
-        Text(row.big, style = TextStyle(color = if (row.urgent) Urgent else Ink, fontSize = 30.sp, fontWeight = FontWeight.Bold))
+        Text(row.big, style = TextStyle(color = if (row.urgent) Urgent else Ink, fontSize = 30.sp, fontWeight = FontWeight.Bold), maxLines = 1)
         Text(row.small, style = TextStyle(color = Sub, fontSize = 12.sp), maxLines = 1)
     }
 }
@@ -106,7 +133,7 @@ private fun SmallRow(context: Context, row: WidgetRow) {
 @Composable
 private fun MediumRow(context: Context, row: WidgetRow) {
     Row(
-        GlanceModifier.fillMaxWidth().clickable(actionStartActivity(openIntent(context, row))),
+        GlanceModifier.fillMaxWidth().padding(vertical = 5.dp).clickable(actionStartActivity(openIntent(context, row))),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(GlanceModifier.defaultWeight()) {
@@ -114,17 +141,27 @@ private fun MediumRow(context: Context, row: WidgetRow) {
             Text(row.subtitle, style = TextStyle(color = Sub, fontSize = 12.sp), maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(row.big, style = TextStyle(color = if (row.urgent) Urgent else Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold))
+            Text(row.big, style = TextStyle(color = if (row.urgent) Urgent else Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1)
             Text(row.small, style = TextStyle(color = Sub, fontSize = 11.sp), maxLines = 1)
         }
     }
 }
 
-/** 위젯 빈 곳을 누르면 즉시 새로고침(버스 실시간 포함). */
+/** 위젯 빈 곳을 누르면 이 위젯의 버스 정보를 새로 받아 다시 그린다. */
 class RefreshAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val config = WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId))
+        refreshBus(context, config)
         TransitWidget().update(context, glanceId)
     }
+}
+
+/** 설정에 해당하는 버스 정류장의 도착 정보를 서버에서 새로 받는다 (캐시 무시). */
+internal suspend fun refreshBus(context: Context, config: WidgetConfig) {
+    val app = context.transitApp
+    val stops = config.select(app.favorites.all()).take(WidgetConfig.MAX_ROWS)
+        .filter { it.type == FavoriteType.BUS_STOP }.map { it.placeKey }.distinct()
+    coroutineScope { stops.map { async { app.bus.arrivals(it, force = true) } }.awaitAll() }
 }
 
 class TransitWidgetReceiver : GlanceAppWidgetReceiver() {

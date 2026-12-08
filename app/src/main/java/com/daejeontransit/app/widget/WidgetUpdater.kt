@@ -1,5 +1,9 @@
 package com.daejeontransit.app.widget
 
+import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.glance.appwidget.state.getAppWidgetState
+import java.util.concurrent.ConcurrentHashMap
+import androidx.glance.GlanceId
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -24,7 +28,9 @@ import java.util.concurrent.TimeUnit
  * 위젯 갱신 전략
  * - 지하철: 다음 출발까지 1분마다 숫자가 줄어야 하므로, 위젯을 그릴 때마다 '다음 분'에 한 번 더 그리도록 예약한다.
  *   (정확한 알람이 아니라서 절전 중에는 몇 분 늦을 수 있다. 화면을 켜면 바로 맞춰진다.)
- * - 버스: 15분 주기 WorkManager + 위젯을 누르면 즉시 새로고침.
+ * - 버스: 받은 정보를 5분까지 다시 쓰며 1분마다 남은 시간을 줄여 보여 준다. 서버에는 5분이 지났을 때,
+ *   15분 주기 WorkManager, 위젯을 눌렀을 때만 묻는다.
+ * - 위젯마다 설정([WidgetConfig])이 따로 있다.
  */
 object WidgetUpdater {
     private const val WORK_NAME = "widget_refresh"
@@ -38,23 +44,44 @@ object WidgetUpdater {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, req)
     }
 
-    /** 위젯이 하나라도 있을 때만 다음 분에 다시 그린다. 다음 열차가 30분 넘게 남았으면 그 5분 전까지 쉰다. */
-    suspend fun scheduleTick(context: Context, nextChange: LocalDateTime?) {
-        val hasWidgets = GlanceAppWidgetManager(context).getGlanceIds(TransitWidget::class.java).isNotEmpty()
+    /** 위젯마다 다음에 다시 그려야 하는 시각. 알람은 하나라서 가장 이른 시각으로 맞춘다. */
+    private val nextByWidget = ConcurrentHashMap<GlanceId, LocalDateTime>()
+
+    /**
+     * [id] 위젯이 [nextChange] 에 다시 그려지길 원한다 (null 이면 필요 없음).
+     * 예전에는 위젯마다 알람을 덮어써서, 지하철 없는 위젯이 다른 위젯의 1분 갱신을 꺼 버릴 수 있었다.
+     */
+    suspend fun scheduleTick(context: Context, id: GlanceId, nextChange: LocalDateTime?) {
+        val ids = GlanceAppWidgetManager(context).getGlanceIds(TransitWidget::class.java).toSet()
+        nextByWidget.keys.retainAll(ids)
+        if (nextChange != null && id in ids) nextByWidget[id] = nextChange else nextByWidget.remove(id)
+
         val am = context.getSystemService(AlarmManager::class.java)
         val pi = PendingIntent.getBroadcast(
             context, 0, Intent(context, WidgetTickReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        if (!hasWidgets || nextChange == null) {
+        val now = LocalDateTime.now()
+        val wake = nextByWidget.values.filter { it.isAfter(now.minusMinutes(1)) }.minOrNull()
+        if (wake == null) {
             am.cancel(pi)
             return
         }
-        val now = LocalDateTime.now()
-        val nextMinute = now.withSecond(0).withNano(0).plusMinutes(1)
-        val wake = if (nextChange.isAfter(now.plusMinutes(30))) nextChange.minusMinutes(5) else nextMinute
-        val millis = wake.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        am.setAndAllowWhileIdle(AlarmManager.RTC, millis, pi)
+        // 화면이 꺼져 있으면 깨우지 않는다 (RTC). 켜면 바로 맞춰진다.
+        val at = if (wake.isAfter(now)) wake else now.plusSeconds(5)
+        am.setAndAllowWhileIdle(AlarmManager.RTC, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi)
+    }
+
+    /** 위젯마다 버스 정보를 새로 받고 다시 그린다 (15분 주기 작업). */
+    suspend fun refreshAll(context: Context) {
+        val manager = GlanceAppWidgetManager(context)
+        val ids = manager.getGlanceIds(TransitWidget::class.java)
+        if (ids.isEmpty()) return
+        ids.forEach { id ->
+            val config = WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, id))
+            runCatching { refreshBus(context, config) }
+        }
+        updateNow(context)
     }
 }
 
@@ -69,7 +96,7 @@ class WidgetTickReceiver : BroadcastReceiver() {
 
 class WidgetRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        WidgetUpdater.updateNow(applicationContext)
+        WidgetUpdater.refreshAll(applicationContext)
         return Result.success()
     }
 }
