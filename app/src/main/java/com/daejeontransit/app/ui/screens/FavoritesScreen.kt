@@ -247,6 +247,12 @@ fun FavoritesScreen(
             onNewGroup = { creatingFor = fav; creating = true; quick = null },
             onEdit = { editing = fav; quick = null },
             onDismiss = { quick = null },
+            onToggleAlert = if (fav.type == FavoriteType.SUBWAY) { on ->
+                if (on) requestNotifications()
+                val updated = fav.copy(lastTrainAlert = on)
+                vm.update(updated)
+                quick = updated // 시트를 닫지 않고 스위치만 바뀌게
+            } else null,
         )
     }
     if (creating) {

@@ -1,5 +1,7 @@
 package com.daejeontransit.app.ui.screens
 
+import androidx.compose.material3.Switch
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -152,6 +154,8 @@ fun FavoriteQuickSheet(
     onNewGroup: () -> Unit,
     onEdit: () -> Unit,
     onDismiss: () -> Unit,
+    /** 지하철 즐겨찾기만: 막차 알림 켜고 끄기 */
+    onToggleAlert: ((Boolean) -> Unit)? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TransitColors.Surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
@@ -160,6 +164,24 @@ fun FavoriteQuickSheet(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
+            if (onToggleAlert != null) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(12.dp))
+                        .clickable { onToggleAlert(!favorite.lastTrainAlert) }.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = if (favorite.lastTrainAlert) TransitColors.Primary else TransitColors.SubInk)
+                    Column(Modifier.weight(1f)) {
+                        Text("막차 알림", fontSize = 16.sp, color = TransitColors.Ink)
+                        Text(
+                            if (favorite.lastTrainAlert) "막차 전에 알려 드려요 (시간은 설정 탭에서)" else "꺼져 있어요",
+                            fontSize = 13.sp, color = TransitColors.SubInk,
+                        )
+                    }
+                    Switch(checked = favorite.lastTrainAlert, onCheckedChange = { onToggleAlert(it) })
+                }
+            }
             Text(
                 "그룹 고르기",
                 fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TransitColors.SubInk,

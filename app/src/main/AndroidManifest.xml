@@ -32,13 +32,11 @@
         </activity>
 
         <!-- 위젯 설정 화면. 홈 화면 런처가 열어야 해서 exported=true, 받은 위젯 번호가 이 앱 위젯인지 안에서 확인한다.
-             앱 본체와 다른 작업으로 열고(taskAffinity 빈 값) 최근 앱 목록에 남기지 않는다.
-             그래서 설정을 열어 둔 채 나루를 열어도 설정 화면이 나오지 않고, 화면을 떠나면 바로 닫힌다(noHistory). -->
+             앱 본체와 다른 작업으로 연다(taskAffinity 빈 값). 그래서 설정을 열어 둔 채 나루 아이콘을 눌러도 앱 화면이 나온다.
+             최근 앱 목록에는 따로 남는다 (예전에 목록에서 빼고 noHistory 로 두었더니, 최근 앱 키를 누르면 설정이 바로 닫혔다). -->
         <activity
             android:name=".widget.WidgetConfigActivity"
             android:exported="true"
-            android:excludeFromRecents="true"
-            android:noHistory="true"
             android:taskAffinity=""
             android:label="@string/widget_label"
             android:theme="@style/Theme.DaejeonTransit">

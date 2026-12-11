@@ -1,0 +1,4 @@
+<resources>
+    <!-- 어두운 모드 창 배경 (TransitPalette 어두운 배경과 같음). 화면이 뜨기 전 흰 화면이 번쩍이지 않게 한다. -->
+    <color name="background">#111318</color>
+</resources>

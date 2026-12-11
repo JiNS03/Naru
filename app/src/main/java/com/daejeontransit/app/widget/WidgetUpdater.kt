@@ -10,7 +10,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.updateAll
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -38,8 +38,15 @@ object WidgetUpdater {
     /** 화면이 닫힌 뒤에도 끝내야 하는 위젯 갱신용 (설정 저장 직후 등) */
     val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** 모든 위젯을 다시 계산해 그린다 (갱신 신호를 바꿔야 떠 있는 위젯도 새로 계산한다). */
     suspend fun updateNow(context: Context) {
-        TransitWidget().updateAll(context)
+        GlanceAppWidgetManager(context).getGlanceIds(TransitWidget::class.java).forEach { bump(context, it) }
+    }
+
+    /** 위젯 하나를 다시 계산해 그린다. */
+    suspend fun bump(context: Context, id: GlanceId) {
+        updateAppWidgetState(context, id) { it[WidgetConfig.TICK] = System.currentTimeMillis() }
+        TransitWidget().update(context, id)
     }
 
     fun schedulePeriodic(context: Context) {

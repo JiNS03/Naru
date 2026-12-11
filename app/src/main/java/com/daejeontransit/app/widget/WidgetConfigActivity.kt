@@ -1,5 +1,7 @@
 package com.daejeontransit.app.widget
 
+import kotlinx.coroutines.flow.first
+import com.daejeontransit.app.data.fav.FavGroup
 import kotlin.math.roundToInt
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -89,8 +91,24 @@ class WidgetConfigActivity : ComponentActivity() {
             return
         }
         enableEdgeToEdge()
+        // 화면을 그리기 전에 지금 설정·즐겨찾기·테마를 한 번에 읽는다.
+        // 예전에는 빈 화면을 먼저 그리고 설정을 불러와 바뀌면서 들어갈 때 화면이 덜컥거렸다.
+        lifecycleScope.launch {
+            val app = transitApp
+            val glanceId = runCatching { GlanceAppWidgetManager(this@WidgetConfigActivity).getGlanceIdBy(widgetId) }.getOrNull()
+            val initial = glanceId?.let {
+                runCatching { WidgetConfig.read(getAppWidgetState(this@WidgetConfigActivity, PreferencesGlanceStateDefinition, it)) }.getOrNull()
+            } ?: WidgetConfig()
+            val favorites = app.favorites.all()
+            val groups = app.favorites.allGroups()
+            val theme = app.settings.themeMode.first()
+            show(widgetId, initial, favorites, groups, theme)
+        }
+    }
+
+    private fun show(widgetId: Int, initial: WidgetConfig, favorites: List<Favorite>, groups: List<FavGroup>, theme: ThemeMode) {
         setContent {
-            val mode by transitApp.settings.themeMode.collectAsState(initial = ThemeMode.SYSTEM)
+            val mode by transitApp.settings.themeMode.collectAsState(initial = theme)
             val dark = when (mode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
@@ -99,7 +117,7 @@ class WidgetConfigActivity : ComponentActivity() {
             TransitTheme(dark = dark) {
                 // 글자 기본색을 테마에 맞춘다 (없으면 어두운 모드에서 제목이 검게 나온다).
                 Surface(color = TransitColors.Background, contentColor = TransitColors.Ink) {
-                    WidgetConfigScreen(widgetId, onDone = { save(widgetId, it) })
+                    WidgetConfigScreen(initial, favorites, groups, onDone = { save(widgetId, it) })
                 }
             }
         }
@@ -108,9 +126,13 @@ class WidgetConfigActivity : ComponentActivity() {
     private fun save(widgetId: Int, config: WidgetConfig) {
         lifecycleScope.launch {
             val glanceId = GlanceAppWidgetManager(this@WidgetConfigActivity).getGlanceIdBy(widgetId)
-            updateAppWidgetState(this@WidgetConfigActivity, glanceId) { config.write(it) }
+            // 설정과 갱신 신호를 함께 저장해야 떠 있는 위젯도 바로 새 설정으로 다시 계산한다.
+            updateAppWidgetState(this@WidgetConfigActivity, glanceId) {
+                config.write(it)
+                it[WidgetConfig.TICK] = System.currentTimeMillis()
+            }
             setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
-            // 설정은 저장했으니 화면은 바로 닫고, 위젯은 앱 범위에서 다시 그린다 (버스 정보를 받는 동안 기다리지 않게).
+            // 화면은 바로 닫고, 위젯은 앱 범위에서 다시 그린다 (버스 정보를 받는 동안 기다리지 않게).
             val app = applicationContext
             WidgetUpdater.background.launch { TransitWidget().update(app, glanceId) }
             finish()
@@ -119,33 +141,22 @@ class WidgetConfigActivity : ComponentActivity() {
 }
 
 @Composable
-private fun WidgetConfigScreen(widgetId: Int, onDone: (WidgetConfig) -> Unit) {
+private fun WidgetConfigScreen(initial: WidgetConfig, initialFavorites: List<Favorite>, initialGroups: List<FavGroup>, onDone: (WidgetConfig) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val app = context.transitApp
-    val favorites by app.favorites.favorites.collectAsState(initial = emptyList())
-    val groups by app.favorites.groups.collectAsState(initial = emptyList())
-    var loaded by remember { mutableStateOf(false) }
-    var source by remember { mutableStateOf(WidgetSource.ORDER) }
-    var groupId by remember { mutableStateOf<Long?>(null) }
-    var picked by remember { mutableStateOf(emptyList<Long>()) }
-    var kind by remember { mutableStateOf(WidgetKind.ALL) }
-    var title by remember { mutableStateOf("") }
-    var showTime by remember { mutableStateOf(true) }
-    var bgOpacity by remember { mutableStateOf(100) }
-    var textTone by remember { mutableStateOf(WidgetTextTone.AUTO) }
+    val favorites by app.favorites.favorites.collectAsState(initial = initialFavorites)
+    val groups by app.favorites.groups.collectAsState(initial = initialGroups)
+    val loaded = true
+    var source by remember { mutableStateOf(initial.source) }
+    var groupId by remember { mutableStateOf(initial.groupId) }
+    var picked by remember { mutableStateOf(initial.picked) }
+    var kind by remember { mutableStateOf(initial.kind) }
+    var title by remember { mutableStateOf(initial.title) }
+    var showTime by remember { mutableStateOf(initial.showTime) }
+    var bgOpacity by remember { mutableStateOf(initial.bgOpacity) }
+    var textTone by remember { mutableStateOf(initial.textTone) }
     val scope = rememberCoroutineScope()
 
-    // 이미 있는 위젯이면 지금 설정을 불러온다.
-    LaunchedEffect(widgetId) {
-        runCatching {
-            val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(widgetId)
-            WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId))
-        }.getOrNull()?.let {
-            source = it.source; groupId = it.groupId; picked = it.picked; kind = it.kind; title = it.title; showTime = it.showTime
-            bgOpacity = it.bgOpacity; textTone = it.textTone
-        }
-        loaded = true
-    }
     LaunchedEffect(groups, source) {
         if (source == WidgetSource.GROUP && groupId == null) groupId = groups.firstOrNull()?.id
     }
