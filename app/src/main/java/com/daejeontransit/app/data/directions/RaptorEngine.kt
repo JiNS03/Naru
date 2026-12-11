@@ -198,6 +198,51 @@ object RaptorEngine {
      * 환승 횟수마다 가장 빠른 경로를 구하고, 환승이 더 많은데 더 늦게 도착하는 것은 뺀다(파레토).
      * 걷기만으로 갈 만하면 그것도 넣는다. 도착이 빠른 순.
      */
+    /** 다른 경로로 볼 도착 여유: 가장 빠른 경로보다 이만큼 늦게 도착하는 경로까지 보여 준다 */
+    const val ALTERNATIVE_SLACK_SEC = 5 * 60
+
+    /**
+     * 가장 빠른 경로와 함께, 그보다 [slackSec] 안에 도착하는 다른 경로도 찾는다.
+     * 기본 탐색은 환승 횟수마다 가장 빠른 것 하나만 남겨서 결과가 한두 개뿐이었다.
+     * 찾은 경로가 탄 계통을 하나씩 빼고 다시 탐색해, 다른 탈것 조합으로 비슷하게 도착하는 경로를 모은다.
+     * 기본 탐색 결과(환승이 적은 대신 늦는 경로 포함)는 그대로 남긴다. 탈것 조합이 같으면 하나만.
+     */
+    fun planWithAlternatives(
+        net: TransitNetwork,
+        origin: Place,
+        destination: Place,
+        departSec: Int,
+        mode: TravelMode = TravelMode.ALL,
+        slackSec: Int = ALTERNATIVE_SLACK_SEC,
+        maxResults: Int = 8,
+        maxRuns: Int = 10,
+    ): List<Itinerary> {
+        val base = plan(net, origin, destination, departSec, mode = mode)
+        if (base.isEmpty()) return base
+        fun combo(it: Itinerary) = it.legs.filterIsInstance<Leg.Ride>().map { r -> r.pattern }
+        val limit = base.minOf { it.arriveSec } + slackSec
+        val found = LinkedHashMap<List<Int>, Itinerary>()
+        base.forEach { found.putIfAbsent(combo(it), it) }
+        val queue = ArrayDeque(base.filter { it.arriveSec <= limit })
+        val tried = HashSet<Set<Int>>()
+        var runs = 0
+        while (queue.isNotEmpty() && runs < maxRuns && found.size < maxResults) {
+            val seed = queue.removeFirst()
+            for (p in combo(seed).distinct()) {
+                if (runs >= maxRuns || found.size >= maxResults) break
+                val excluded = setOf(p)
+                if (!tried.add(excluded)) continue
+                runs++
+                plan(net, origin, destination, departSec, mode = mode, excluded = excluded)
+                    .filter { it.arriveSec <= limit }
+                    .forEach { alt ->
+                        if (found.size < maxResults && found.putIfAbsent(combo(alt), alt) == null) queue.addLast(alt)
+                    }
+            }
+        }
+        return found.values.sortedWith(compareBy<Itinerary> { it.arriveSec }.thenBy { it.transfers })
+    }
+
     fun plan(
         net: TransitNetwork,
         origin: Place,
@@ -208,9 +253,11 @@ object RaptorEngine {
         anytime: Boolean = false,
         /** 탈 수 있는 탈것 (버스만 / 지하철만 / 둘 다) */
         mode: TravelMode = TravelMode.ALL,
+        /** 이번 탐색에서 타지 않을 계통 (다른 경로 찾기에 쓴다) */
+        excluded: Set<Int> = emptySet(),
     ): List<Itinerary> {
         val n = net.nodes.size
-        val usable = BooleanArray(net.patterns.size) { mode.allows(net.patterns[it]) }
+        val usable = BooleanArray(net.patterns.size) { mode.allows(net.patterns[it]) && it !in excluded }
         val inf = Int.MAX_VALUE
         val best = Array(MAX_ROUNDS + 1) { IntArray(n) { inf } }
         val parent = Array(MAX_ROUNDS + 1) { arrayOfNulls<Parent>(n) }

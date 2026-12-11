@@ -114,6 +114,32 @@ class RaptorEngineTest {
         assertEquals(hms(8, 25), r[0].arriveSec)
     }
 
+    @Test fun `가장 빠른 경로보다 5분 안에 도착하는 다른 경로도 보여 준다`() {
+        // A(0) → C(1) 직행 버스 셋: 10분, 13분, 30분 (모두 배차 10분, 08:00 출발이면 08:05 탑승)
+        val nodes = listOf(node("A", 36.00), node("C", 36.30))
+        val patterns = listOf(
+            bus("빠른", intArrayOf(0, 1), intArrayOf(0, 600)),
+            bus("조금느린", intArrayOf(0, 1), intArrayOf(0, 780)),
+            bus("아주느린", intArrayOf(0, 1), intArrayOf(0, 1800)),
+        )
+        val net = TransitNetwork(nodes, patterns, TransitNetwork.footpathsFrom(nodes.size, emptyList()))
+        // 기본 탐색은 환승 횟수마다 하나라서 가장 빠른 것만 나온다
+        assertEquals(1, RaptorEngine.plan(net, at(net, 0), at(net, 1), hms(8, 0)).size)
+
+        val r = RaptorEngine.planWithAlternatives(net, at(net, 0), at(net, 1), hms(8, 0))
+        val names = r.map { (net.patterns[(it.legs.single() as Leg.Ride).pattern] as Pattern.Bus).name }
+        assertEquals(listOf("빠른", "조금느린"), names) // 3분 늦는 것은 넣고, 20분 늦는 것은 뺀다
+        assertTrue(r.zipWithNext().all { (a, b) -> a.arriveSec <= b.arriveSec })
+    }
+
+    @Test fun `다른 경로가 없으면 기본 결과 그대로`() {
+        val net = sampleNet()
+        val base = RaptorEngine.plan(net, at(net, 0), at(net, 3), hms(8, 0))
+        val alt = RaptorEngine.planWithAlternatives(net, at(net, 0), at(net, 3), hms(8, 0))
+        assertTrue(alt.size >= base.size)
+        assertEquals(base.first().arriveSec, alt.first().arriveSec)
+    }
+
     @Test fun `탈것을 고르면 다른 탈것은 타지 않는다`() {
         val net = sampleNet()
         val busOnly = RaptorEngine.plan(net, at(net, 0), at(net, 3), hms(8, 0), mode = TravelMode.BUS)

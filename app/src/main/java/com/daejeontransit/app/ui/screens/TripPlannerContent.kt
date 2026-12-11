@@ -373,7 +373,10 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     if (liveCount > 0) item { SectionLabel("지금 갈 수 있는 경로") }
                     itemsIndexed(all) { i, t ->
                         if (i == liveCount && liveCount > 0) SectionLabel("운행이 끝난 탈것이 있는 경로", modifier = Modifier.padding(bottom = 8.dp))
-                        TripCard(t, onClick = { selected = i }, onShowOnMap = { preview = i }, onMap = i == preview)
+                        TripCard(
+                            t, onClick = { selected = i }, onShowOnMap = { preview = i }, onMap = i == preview,
+                            fastestArrive = all.filter { it.runningNow }.minOfOrNull { it.itinerary.arriveSec },
+                        )
                     }
                     item {
                         Text(
@@ -485,7 +488,7 @@ private fun lookOf(trip: PlannedTrip, leg: Leg): LegLook = when (leg) {
 
 /** 경로 후보 카드: 큰 소요 시간·도착 시각, 구간 비율 막대, 구간 순서, 탈것별 운행 상태 */
 @Composable
-private fun TripCard(trip: PlannedTrip, onClick: () -> Unit, onShowOnMap: () -> Unit, onMap: Boolean) {
+private fun TripCard(trip: PlannedTrip, onClick: () -> Unit, onShowOnMap: () -> Unit, onMap: Boolean, fastestArrive: Int? = null) {
     val it = trip.itinerary
     val rides = it.legs.filterIsInstance<Leg.Ride>()
     val chain = it.legs.joinToString(" → ") { leg ->
@@ -521,6 +524,20 @@ private fun TripCard(trip: PlannedTrip, onClick: () -> Unit, onShowOnMap: () -> 
                         color = TransitColors.SubInk,
                         modifier = Modifier.padding(start = 10.dp, bottom = 4.dp),
                     )
+                    // 가장 빠른 경로와 비교: "가장 빠름" 또는 "+3분"
+                    if (fastestArrive != null) {
+                        val diff = (it.arriveSec - fastestArrive + 59) / 60
+                        Text(
+                            if (diff <= 0) "가장 빠름" else "+${diff}분",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (diff <= 0) TransitColors.Line1 else TransitColors.SubInk,
+                            modifier = Modifier.padding(start = 8.dp, bottom = 5.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (diff <= 0) TransitColors.Line1Soft else TransitColors.Track)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 }
             }
             if (!trip.runningNow) Badge("운행 종료", TransitColors.UrgentSoft, TransitColors.UrgentInk)
