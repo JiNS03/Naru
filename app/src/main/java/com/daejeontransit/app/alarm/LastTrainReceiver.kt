@@ -43,6 +43,15 @@ class LastTrainReceiver : BroadcastReceiver() {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(contentIntent)
             .setAutoCancel(true)
+            // 잠금 화면에서는 어느 역인지 숨기고 "막차 알림"만 보인다 (잠금을 풀면 전체 내용).
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(context, LastTrainScheduler.CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle("막차 알림")
+                    .setContentText("잠금을 풀면 내용을 볼 수 있어요")
+                    .build(),
+            )
             .build()
 
         val allowed = Build.VERSION.SDK_INT < 33 ||

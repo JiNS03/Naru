@@ -9,7 +9,7 @@
 {
   "version": "2026-12-06",
   "routes": [{"id", "no", "type", "start", "turn", "end", "turnIndex", "interval", "first", "last",
-              "schedule": {"weekday"|"saturday"|"holiday": {"first", "last", "interval"}}}],
+              "schedule": {"weekday"|"saturday"|"holiday": {"first", "last", "interval", "turnFirst"?, "turnLast"?}}}],
   "stops":  [{"node", "ars", "name", "lat", "lng", "routes": [노선ID...]}],   # 이름순
   "routeStops": {"노선ID": ["정류소ID(7자리)", ...]}                           # 경유 순서
 }
@@ -60,12 +60,17 @@ def _hhmm(v):
 
 
 def _day(it, suffix):
-    """요일 하나의 기점 첫차·막차·배차 간격. 하나라도 없으면 None."""
+    """요일 하나의 기점 첫차·막차·배차 간격(+ 있으면 회차지 첫차·막차). 기점 값이 하나라도 없으면 None."""
     first, last = _hhmm(it.get("ORIGIN_START" + suffix)), _hhmm(it.get("ORIGIN_END" + suffix))
     interval = _int(it.get("ALLO_INTERVAL" + suffix))
     if not first or not last or not interval or interval <= 0:
         return None
-    return {"first": first, "last": last, "interval": interval}
+    day = {"first": first, "last": last, "interval": interval}
+    # 회차지(반환점) 출발 첫차·막차. 공식 값이라 시간표 화면에서 그대로 보여 준다.
+    tf, tl = _hhmm(it.get("TURN_START" + suffix)), _hhmm(it.get("TURN_END" + suffix))
+    if tf and tl:
+        day["turnFirst"], day["turnLast"] = tf, tl
+    return day
 
 
 def _coord(v, lo, hi):

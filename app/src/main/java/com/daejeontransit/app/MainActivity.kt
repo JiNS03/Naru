@@ -162,8 +162,10 @@ private fun AppContent(startRoute: String, deepLink: Intent?, onDeepLinkHandled:
 
     LaunchedEffect(deepLink) {
         val i = deepLink ?: return@LaunchedEffect
-        i.getStringExtra(MainActivity.EXTRA_STOP_ID)?.let { nav.navigate("stop/$it") }
-        i.getStringExtra(MainActivity.EXTRA_STATION)?.let { st ->
+        // 이 화면은 다른 앱도 열 수 있어서, 넘어온 값이 정류장 번호·역 이름 형식일 때만 쓴다
+        // (그대로 이동 경로에 넣으면 "/" 같은 글자로 다른 화면 경로를 만들 수 있다).
+        i.getStringExtra(MainActivity.EXTRA_STOP_ID)?.takeIf { DEEP_STOP_ID.matches(it) }?.let { nav.navigate("stop/$it") }
+        i.getStringExtra(MainActivity.EXTRA_STATION)?.takeIf { DEEP_STATION.matches(it) }?.let { st ->
             nav.openSubway(st, i.getStringExtra(MainActivity.EXTRA_DIRECTION)?.let { runCatching { Direction.valueOf(it) }.getOrNull() })
         }
         onDeepLinkHandled()
@@ -253,3 +255,7 @@ private fun AppContent(startRoute: String, deepLink: Intent?, onDeepLinkHandled:
 private fun TabLabel(text: String) {
     Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible, fontSize = 12.sp)
 }
+
+/** 외부에서 넘어온 값 검증: 정류장 번호 5자리(표지판) 또는 7자리(정류소ID), 역 이름은 한글·숫자 12자까지 */
+private val DEEP_STOP_ID = Regex("""^(\d{5}|\d{7})$""")
+private val DEEP_STATION = Regex("""^[가-힣0-9]{1,12}$""")

@@ -192,7 +192,24 @@ fun SettingsScreen() {
                 OutlinedButton(onClick = { scope.launch { s.clearRecentSearches() } }, enabled = recent.isNotEmpty()) {
                     Text("최근 검색 지우기")
                 }
-                Help("검색 기록과 마지막 위치는 이 휴대폰에만 저장돼요.")
+                var locationCleared by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { scope.launch { s.clearLocation(); locationCleared = true } }) {
+                    Text(if (locationCleared) "마지막 위치를 지웠어요" else "마지막 위치 지우기")
+                }
+                Help("검색 기록과 마지막 위치(약 100m 단위, 하루 뒤 자동 삭제)는 이 휴대폰에만 저장되고, 백업이나 새 휴대폰으로 옮길 때도 빠져요.")
+            }
+        }
+        item {
+            Section("개인정보") {
+                Text(
+                    "나루는 회원가입, 광고, 사용 통계 수집이 없어요.\n" +
+                        "• 버스 정보: 정류장·노선 번호만 나루 서버로 보내요. 위치·기기 정보는 보내지 않고, 인터넷 주소는 과도한 호출을 막는 데 1분 동안만 쓰고 저장하지 않아요.\n" +
+                        "• 길찾기·내 주변: 위치는 휴대폰 안에서만 계산해요.\n" +
+                        "• 지도: 지도를 그릴 때 카카오 서버가 보이는 지역을 알게 돼요.\n" +
+                        "• 즐겨찾기·검색 기록·마지막 위치는 이 휴대폰에만 있고, 앱을 지우면 함께 지워져요.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TransitColors.SubInk,
+                )
             }
         }
         item {

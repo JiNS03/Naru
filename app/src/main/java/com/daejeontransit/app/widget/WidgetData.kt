@@ -115,7 +115,7 @@ object WidgetData {
         val leave = catchable?.let { TimetableEngine.minutesUntilLeave(it, now, fav.walkMinutes) }
         val row = WidgetRow(
             title = fav.title,
-            subtitle = if (fav.title.startsWith(fav.placeKey)) "1호선" else "${fav.placeKey} · ${dir.shortLabel}",
+            subtitle = if (fav.title.contains(fav.placeKey) && fav.title.contains(dir.shortLabel)) "1호선" else "${fav.placeKey} · ${dir.shortLabel}",
             big = when { mins == null -> "종료"; mins <= 0 -> "곧"; else -> "${mins}분" },
             small = when {
                 first == null -> "운행 끝"

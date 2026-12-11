@@ -302,7 +302,8 @@ private fun SubwayFavoriteCard(fav: Favorite, departures: List<Departure>, now: 
             }
         }
         // 제목을 바꾸지 않았으면 제목에 역·방향이 이미 있으니 아래 줄에서는 빼고, 바꿨으면 한 번만 보여 준다.
-        val renamed = !fav.title.startsWith(fav.placeKey)
+        // 제목에 역 이름과 방향이 모두 있을 때만 아래 줄에서 뺀다 ("갈마역"처럼 바꾼 제목이면 방향을 보여 줘야 한다).
+        val renamed = !(fav.title.contains(fav.placeKey) && fav.title.contains(direction.shortLabel))
         if (upcoming.isEmpty()) {
             Text(
                 (if (renamed) "${fav.placeKey}역 ${direction.shortLabel} · " else "") + "오늘 운행이 끝났어요",
