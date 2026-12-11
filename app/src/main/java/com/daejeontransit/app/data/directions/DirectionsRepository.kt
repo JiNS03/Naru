@@ -132,7 +132,8 @@ class DirectionsRepository(
         val serviceDate = TimetableEngine.serviceDate(now)
         val departSec = TimetableEngine.minuteOfServiceDay(now) * 60 + now.second
         val (live, shapes) = withContext(Dispatchers.Default) {
-            RaptorEngine.plan(net, origin, to, departSec, mode = mode) to
+            // 가장 빠른 경로 + 5분 안에 도착하는 다른 경로들
+            RaptorEngine.planWithAlternatives(net, origin, to, departSec, mode = mode) to
                 RaptorEngine.plan(net, origin, to, departSec, anytime = true, mode = mode)
         }
         fun combo(it: Itinerary) = it.legs.filterIsInstance<Leg.Ride>().map { r -> r.pattern }

@@ -114,6 +114,26 @@ class DirectionsAssetTest {
         assertTrue(r.all { it.legs.any { l -> l is Leg.Ride } })
     }
 
+    @Test fun `실제 데이터 - 5분 안의 다른 경로를 더 찾고 시간이 오래 걸리지 않는다`() {
+        val stop = bus.stops.first { it.name == "국립중앙과학관입구" }
+        val dj = stationNode("대전역")
+        val to = Place(net.nodes[dj].lat, net.nodes[dj].lng, "대전역", node = dj)
+        val from = Place(stop.lat!!, stop.lng!!, stop.name)
+        val base = RaptorEngine.plan(net, from, to, at0800)
+        val started = System.nanoTime()
+        val r = RaptorEngine.planWithAlternatives(net, from, to, at0800)
+        val ms = (System.nanoTime() - started) / 1_000_000
+        println("기본 ${base.size}개 → 다른 경로 포함 ${r.size}개, ${ms}ms")
+        r.forEach { println("  ${describe(it)}") }
+        assertConsistent(r)
+        assertTrue(r.size >= base.size)
+        val best = r.minOf { it.arriveSec }
+        // 기본 결과가 아닌 것은 모두 가장 빠른 경로 + 5분 안
+        val baseSet = base.map { it.arriveSec to it.legs.size }.toSet()
+        assertTrue(r.filter { (it.arriveSec to it.legs.size) !in baseSet }.all { it.arriveSec <= best + RaptorEngine.ALTERNATIVE_SLACK_SEC })
+        assertTrue("너무 느림: ${ms}ms", ms < 5_000)
+    }
+
     @Test fun `여러 출발지·시각에서 모든 경로 구간 시각이 이어진다`() {
         val stations = dir.stations
         val dests = listOf("반석", "대전역", "판암", "시청").map { stationNode(it) }
