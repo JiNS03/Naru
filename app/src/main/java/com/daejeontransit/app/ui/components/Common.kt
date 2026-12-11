@@ -1,5 +1,8 @@
 package com.daejeontransit.app.ui.components
 
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
@@ -96,6 +99,34 @@ fun KindBadge(kind: BadgeKind) {
         color = fg,
         style = MaterialTheme.typography.labelMedium,
     )
+}
+
+/**
+ * 지하철 방향 표시 ("→ 반석행"). 바로 앞의 초록 '1호선' 배지와 헷갈리지 않게
+ * 채우지 않은 둥근 테두리 + 화살표 + 본문 색 글자로, 모양·색·채움을 모두 다르게 한다.
+ */
+@Composable
+fun DirectionChip(text: String, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(percent = 50)
+    Row(
+        modifier.clip(shape).border(1.5.dp, TransitColors.Faint, shape).padding(start = 7.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null,
+            tint = TransitColors.SubInk,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text,
+            color = TransitColors.Ink,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 3.dp),
+        )
+    }
 }
 
 @Composable
