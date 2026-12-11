@@ -234,14 +234,14 @@ private fun WidgetConfigScreen(widgetId: Int, onDone: (WidgetConfig) -> Unit) {
                     Switch(checked = showTime, onCheckedChange = { showTime = it })
                 }
             }
-            item { Label("배경 투명도 · ${if (bgOpacity == 0) "배경 없음" else "$bgOpacity%"}") }
+            item { Label("배경 진하기 · ${if (bgOpacity == 0) "배경 없음" else if (bgOpacity == 100) "불투명" else "$bgOpacity%"}") }
             item {
                 Slider(
                     value = bgOpacity.toFloat(),
                     onValueChange = { bgOpacity = ((it / 10).roundToInt() * 10).coerceIn(0, 100) },
                     valueRange = 0f..100f,
                     steps = 9,
-                    modifier = Modifier.semantics { contentDescription = "배경 불투명도 ${bgOpacity}퍼센트" },
+                    modifier = Modifier.semantics { contentDescription = "배경 진하기 ${bgOpacity}퍼센트" },
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(100 to "불투명", 60 to "반투명", 0 to "배경 없음").forEach { (v, l) ->
