@@ -256,7 +256,7 @@ fun NearbyContent(onOpenStop: (String) -> Unit) {
                         Text(
                             if (found.isEmpty()) "${radiusLabel(radius)} 안에 버스 정류장이 없어요. 반경을 넓혀 보세요."
                             else if (locating) "${radiusLabel(radius)} 안 정류장 ${found.size}곳 · 지난 위치로 먼저 보여 주고, 지금 위치를 찾는 중이에요."
-                            else "${radiusLabel(radius)} 안 정류장 ${found.size}곳 · 대략적인 위치 기준이라 조금 다를 수 있어요.",
+                            else "${radiusLabel(radius)} 안 정류장 ${found.size}곳" + if (precise) "" else " · 대략적인 위치 기준이라 조금 다를 수 있어요.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
