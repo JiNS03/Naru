@@ -1,0 +1,12 @@
+# gitleaks 설정 (CI 비밀값 검사). 기본 규칙을 그대로 쓰고, 해시만 가득한 파일은 검사에서 뺀다.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "해시·공개 데이터 파일 (비밀값 아님)"
+paths = [
+  '''gradle/verification-metadata\.xml''',
+  '''gradle/wrapper/gradle-wrapper\.properties''',
+  '''app/src/main/assets/.*\.json''',
+  '''app/schemas/.*\.json''',
+]
