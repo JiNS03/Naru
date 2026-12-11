@@ -33,6 +33,8 @@ data class WidgetState(
     val header: String,
     val updatedAt: String,
     val showTime: Boolean,
+    val bgOpacity: Int = 100,
+    val textTone: WidgetTextTone = WidgetTextTone.AUTO,
     val rows: List<WidgetRow>,
     /** 즐겨찾기가 하나도 없는지 (안내 문구를 다르게) */
     val noFavorites: Boolean,
@@ -87,6 +89,8 @@ object WidgetData {
             header = config.header(groups),
             updatedAt = now.format(DateTimeFormatter.ofPattern("HH:mm")),
             showTime = config.showTime,
+            bgOpacity = config.bgOpacity,
+            textTone = config.textTone,
             rows = rows,
             noFavorites = all.isEmpty(),
             nextChange = nextChange,
@@ -141,7 +145,8 @@ object WidgetData {
         // 차고지 대기 버스는 남은 시간 대신 기점 출발 예정 시각 (배차 간격 기준 예상)
         val waiting = a?.takeIf { it.isWaitingAtGarage }?.let { w ->
             val route = w.routeId?.let { app.busNetwork.route(it) }
-            BusNetworkMath.waitingLabel(route, app.timetables.dayTypeFor(now).key, now.hour * 60 + now.minute).first
+            val dayKey = app.timetables.dayTypeFor(now).key
+            BusNetworkMath.waitingLabel(route, dayKey, now.hour * 60 + now.minute, w.routeId?.let { app.departures.minutes(it, dayKey) }.orEmpty()).first
         }
         // 받은 뒤 지난 시간만큼 뺀 남은 분
         val remain = a?.takeIf { waiting == null }?.let { arr ->
