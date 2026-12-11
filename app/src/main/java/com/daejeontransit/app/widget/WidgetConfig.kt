@@ -82,6 +82,9 @@ data class WidgetConfig(
 
     companion object {
         const val MAX_TITLE = 12
+
+        /** 갱신 신호. 위젯을 다시 계산하게 하려면 이 값을 바꾼다 (설정 값은 아님). */
+        val TICK = longPreferencesKey("widget_tick")
         private val SOURCE = stringPreferencesKey("widget_source")
         private val GROUP = longPreferencesKey("widget_group")
         private val PICKED = stringPreferencesKey("widget_picked")

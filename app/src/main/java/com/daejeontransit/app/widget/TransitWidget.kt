@@ -1,5 +1,12 @@
 package com.daejeontransit.app.widget
 
+import androidx.glance.currentState
+import androidx.datastore.preferences.core.Preferences
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
@@ -84,11 +91,26 @@ class TransitWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val config = WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, id))
-        // 가장 큰 크기에 맞춰 한 번만 계산하고, 크기별로 앞에서부터 잘라 보여 준다.
-        val state = WidgetData.load(context, config)
-        WidgetUpdater.scheduleTick(context, id, state.nextChange)
-        provideContent { WidgetContent(context, state) }
+        // 첫 화면은 바로 계산해서 그린다.
+        val firstPrefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
+        val first = WidgetData.load(context, WidgetConfig.read(firstPrefs))
+        WidgetUpdater.scheduleTick(context, id, first.nextChange)
+        provideContent {
+            // 위젯이 떠 있는 동안 update() 는 이 안만 다시 그린다 (provideGlance 위쪽은 다시 돌지 않음).
+            // 그래서 설정과 갱신 신호(tick)를 여기서 읽고, 바뀔 때마다 다시 계산한다.
+            // 예전에는 설정을 위에서 한 번만 읽어서, 바꾼 설정이 위젯 세션이 끝날 때까지 반영되지 않았다.
+            val prefs = currentState<Preferences>()
+            val config = WidgetConfig.read(prefs)
+            val tick = prefs[WidgetConfig.TICK] ?: 0L
+            var state by remember { mutableStateOf(first) }
+            LaunchedEffect(config, tick) {
+                if (config == WidgetConfig.read(firstPrefs) && tick == (firstPrefs[WidgetConfig.TICK] ?: 0L)) return@LaunchedEffect
+                val next = WidgetData.load(context, config)
+                state = next
+                WidgetUpdater.scheduleTick(context, id, next.nextChange)
+            }
+            WidgetContent(context, state)
+        }
     }
 }
 
@@ -128,10 +150,7 @@ private fun WidgetContent(context: Context, state: WidgetState) {
             SmallRow(context, state.rows.first(), c)
         } else {
             val rows = state.rows.take(TransitWidget.rowsFor(size.height.value))
-            rows.forEachIndexed { i, row ->
-                if (i > 0) Spacer(GlanceModifier.fillMaxWidth().height(1.dp).background(c.line))
-                MediumRow(context, row, c)
-            }
+            rows.forEach { row -> MediumRow(context, row, c) }
         }
     }
 }
@@ -177,7 +196,7 @@ class RefreshAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val config = WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId))
         refreshBus(context, config)
-        TransitWidget().update(context, glanceId)
+        WidgetUpdater.bump(context, glanceId)
     }
 }
 
