@@ -1,5 +1,7 @@
 package com.daejeontransit.app.widget
 
+import com.daejeontransit.app.data.fav.SubwayFavorites
+import com.daejeontransit.app.data.fav.BusFavorites
 import android.content.Context
 import com.daejeontransit.app.data.bus.BusArrival
 import com.daejeontransit.app.data.bus.BusNetworkMath
@@ -27,6 +29,8 @@ data class WidgetRow(
     val station: String? = null,
     val direction: String? = null,
     val stopId: String? = null,
+    /** 공간이 넉넉할 때 한 줄 더: 다음 열차 / 다음 버스 */
+    val next: String? = null,
 )
 
 data class WidgetState(
@@ -35,6 +39,7 @@ data class WidgetState(
     val showTime: Boolean,
     val bgOpacity: Int = 100,
     val textTone: WidgetTextTone = WidgetTextTone.AUTO,
+    val maxItems: Int = 0,
     val rows: List<WidgetRow>,
     /** 즐겨찾기가 하나도 없는지 (안내 문구를 다르게) */
     val noFavorites: Boolean,
@@ -91,6 +96,7 @@ object WidgetData {
             showTime = config.showTime,
             bgOpacity = config.bgOpacity,
             textTone = config.textTone,
+            maxItems = config.maxItems,
             rows = rows,
             noFavorites = all.isEmpty(),
             nextChange = nextChange,
@@ -118,8 +124,8 @@ object WidgetData {
         val mins = first?.let { TimetableEngine.minutesUntil(it, now) }
         val leave = catchable?.let { TimetableEngine.minutesUntilLeave(it, now, fav.walkMinutes) }
         val row = WidgetRow(
-            title = fav.title,
-            subtitle = if (fav.title.contains(fav.placeKey) && fav.title.contains(dir.shortLabel)) "1호선" else "${fav.placeKey} · ${dir.shortLabel}",
+            title = SubwayFavorites.labels(fav).first,
+            subtitle = SubwayFavorites.labels(fav).second,
             big = when { mins == null -> "종료"; mins <= 0 -> "곧"; else -> "${mins}분" },
             small = when {
                 first == null -> "운행 끝"
@@ -129,6 +135,7 @@ object WidgetData {
             urgent = (mins ?: 99) <= 3 || (leave != null && leave <= 0),
             station = fav.placeKey,
             direction = dir.name,
+            next = next.getOrNull(1)?.let { "다음 ${TimetableEngine.minutesUntil(it, now)}분 · ${it.clock}" },
         )
         return row to wake
     }
@@ -138,10 +145,16 @@ object WidgetData {
         val app = context.transitApp
         val routes = parseRouteFilter(fav.routeFilter)
         val elapsedMs = data?.let { (System.currentTimeMillis() - it.fetchedAt).coerceAtLeast(0) } ?: 0L
-        val a: BusArrival? = data?.arrivals.orEmpty()
+        val list = data?.arrivals.orEmpty()
             .filter { it.matchesRouteFilter(routes) }
             .sortedForDisplay()
-            .firstOrNull()
+        val a: BusArrival? = list.firstOrNull()
+        // 두 번째로 오는 버스 (차고지 대기가 아닌 것만)
+        val second = list.drop(1).firstOrNull { !it.isWaitingAtGarage }?.let { b ->
+            val sec = b.seconds ?: b.minutes?.times(60) ?: return@let null
+            val m = ((sec - elapsedMs / 1000) / 60).toInt().coerceAtLeast(0)
+            "다음 " + (if (routes.size == 1) "" else "${b.routeNo} ") + (if (m <= 0) "곧" else "${m}분")
+        }
         // 차고지 대기 버스는 남은 시간 대신 기점 출발 예정 시각 (배차 간격 기준 예상)
         val waiting = a?.takeIf { it.isWaitingAtGarage }?.let { w ->
             val route = w.routeId?.let { app.busNetwork.route(it) }
@@ -154,14 +167,11 @@ object WidgetData {
             ((sec - elapsedMs / 1000) / 60).toInt().coerceAtLeast(0)
         }
         val counting = remain != null && remain in 1..30 && elapsedMs < BUS_COUNTDOWN_MS
-        val single = routes.size == 1
+        // 버스 번호를 크게, 정류장 이름을 아래에. 위젯은 글자가 많으면 복잡해서 'OO 방면'은 쓰지 않는다.
+        val (routeLabel, stopLabel) = BusFavorites.labels(fav, a?.routeNo)
         val row = WidgetRow(
-            title = fav.title,
-            subtitle = when {
-                a == null -> "버스"
-                single -> a.destination?.let { "$it 방면" } ?: a.routeNo
-                else -> a.routeNo + (a.destination?.let { " · $it 방면" } ?: "")
-            },
+            title = routeLabel ?: stopLabel,
+            subtitle = if (routeLabel != null) stopLabel else "버스",
             big = waiting?.removeSuffix(" 출발") ?: remain?.let { if (it <= 0) "곧" else "${it}분" } ?: "-",
             small = when {
                 waiting != null -> "차고지 대기"
@@ -171,6 +181,7 @@ object WidgetData {
             },
             urgent = waiting == null && remain != null && remain <= 2,
             stopId = fav.placeKey,
+            next = second,
         )
         return row to counting
     }

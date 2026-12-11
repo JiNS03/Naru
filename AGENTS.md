@@ -1,7 +1,7 @@
 # AGENTS.md — 나루 저장소에서 일하는 코딩 에이전트용 안내
 
 이 파일은 Claude Code, Codex 같은 코딩 에이전트가 이 저장소에서 작업할 때 먼저 읽는 규칙이다.
-프로젝트 전체 설명은 `README.md`, 해야 할 작업 목록은 `docs/tasks/README.md` 에 있다.
+앱 소개는 `README.md`, 프로젝트 보고서·실행 안내는 `docs/REPORT.md`, 해야 할 작업 목록은 `docs/tasks/README.md` 에 있다.
 
 ## 프로젝트 한 줄 요약
 

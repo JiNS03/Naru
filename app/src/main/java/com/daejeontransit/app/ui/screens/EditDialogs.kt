@@ -110,11 +110,7 @@ fun EditFavoriteSheet(
                     Switch(checked = alert, onCheckedChange = { alert = it })
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("순서", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                IconButton(onClick = { onMove(-1) }) { Icon(Icons.Filled.KeyboardArrowUp, "위로") }
-                IconButton(onClick = { onMove(1) }) { Icon(Icons.Filled.KeyboardArrowDown, "아래로") }
-            }
+            Text("순서는 즐겨찾기 화면의 '편집'에서 카드 옆 화살표로 바꿔요.", style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = { onDelete(favorite) }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Filled.Delete, contentDescription = null, tint = TransitColors.UrgentInk)

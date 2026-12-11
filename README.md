@@ -1,259 +1,117 @@
-# 나루 — 대전 지하철·버스 도착 앱
+<div align="center">
 
-> **나루**: 배를 타고 내리던 곳. 오늘날의 정류장과 역을 뜻하는 순우리말.
+<img src="docs/images/icon.svg" width="112" alt="나루 앱 아이콘" />
 
-대전 지하철 1호선 시간표와 버스 실시간 도착을 **즐겨찾기**와 **홈 화면 위젯**으로 보는 개인용 안드로이드 앱이다.
-이 문서는 프로젝트 보고서이자 실행 안내서다.
+# 나루
 
-| 항목 | 내용 |
-| --- | --- |
-| 버전 | v0.1.0 (첫 구현) |
-| 작성일 | 2026-12-05 |
-| 플랫폼 | 안드로이드 전용 (minSdk 26, targetSdk 35) |
-| 언어·UI | Kotlin, Jetpack Compose, Jetpack Glance(위젯) |
-| 서버 | Cloudflare Worker 프록시 (버스 API 중계) |
-| 상태 | 핵심 기능 구현, 실제 데이터 연결과 기기 테스트 전 |
+**대전 지하철·버스를 한눈에**
 
----
+열자마자 보이는 즐겨찾기, 앱을 열지 않아도 되는 홈 화면 위젯, 앱 안에서 끝나는 길찾기
 
-## 1. 배경과 문제
+[![CI](https://github.com/JiNS03/Naru/actions/workflows/ci.yml/badge.svg)](https://github.com/JiNS03/Naru/actions/workflows/ci.yml)
+![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
 
-대전에서 버스·지하철 시간을 확인할 때 쓰던 기존 앱에는 다음 불편이 있었다.
+</div>
 
-1. **지하철 즐겨찾기가 없다.** 매번 역을 찾아 들어가야 한다.
-2. **도착 시간이 자동으로 갱신되지 않는다.** 버튼을 눌러야 시간이 바뀐다.
-3. **화면 구성과 디자인이 불편하다.** 필요한 정보까지 여러 번 눌러야 하고 광고가 화면을 가린다.
+> **나루** — 배를 타고 내리던 곳. 오늘날의 정류장과 역을 뜻하는 순우리말이에요.
 
-기존 앱도 지하철 도착 시간을 대전교통공사 **시간표로 계산**해서 보여 준다는 점을 확인했다.
-즉 실시간 데이터가 없어도 같은 정확도를 낼 수 있고, 계산은 기기 안에서 하면 되므로 자동 갱신과 오프라인 동작이 어렵지 않다.
+<br />
 
-## 2. 목표
+<div align="center">
+<img src="docs/images/screen-welcome.png" width="19%" alt="소개: 대전 지하철·버스를 한눈에" />
+<img src="docs/images/screen-favorites.png" width="19%" alt="즐겨찾기" />
+<img src="docs/images/screen-widget.png" width="19%" alt="홈 화면 위젯" />
+<img src="docs/images/screen-directions.png" width="19%" alt="길찾기" />
+<img src="docs/images/screen-timetable.png" width="19%" alt="버스 운행 시간표" />
+</div>
 
-**"앱을 열지 않고 위젯만 보고 탈 수 있게 한다."**
+<br />
 
-| 목표 | 측정 기준 |
-| --- | --- |
-| 자주 타는 역·정류장을 한 화면에 | 즐겨찾기 탭 첫 화면에서 바로 보임 |
-| 버튼 없이 자동 갱신 | 화면은 매초, 위젯은 매분 숫자가 줄어듦 |
-| 언제 나가야 하는지 알려 주기 | 도보 시간을 반영한 "지금 출발 / N분 뒤 출발" 표시 |
-| 막차를 놓치지 않기 | 막차 N분 전 알림 (도보 시간 반영) |
-| 인증키 노출 없음 | 앱·저장소 어디에도 공공데이터 인증키가 없음 |
+## 왜 만들었나요
 
-## 3. 진행 과정
+대전에서 버스·지하철 시간을 확인하려면 매번 역을 다시 찾고, 버튼을 눌러야 시간이 바뀌고, 광고가 화면을 가렸어요.
+나루는 **"앱을 열지 않고 위젯만 보고 탈 수 있게"**를 목표로 만들었어요.
 
-| 단계 | 결정 |
-| --- | --- |
-| 데이터 조사 | 버스는 대전광역시 정류소별 도착정보 API(실시간), 지하철은 역별 시간표 API를 찾지 못해 시간표를 앱에 내장 |
-| 웹앱 vs 앱 | 홈 화면 위젯이 꼭 필요해 네이티브 앱으로 결정 |
-| 화면 설계 | 1차 와이어프레임이 즐겨찾기에 치우쳐, 일반 버스 앱 구조(하단 탭)에 즐겨찾기 탭을 더하는 방식으로 수정 |
-| 기술 선택 | 쓰는 폰이 안드로이드라 Kotlin 네이티브 선택 (성능, 위젯 기능, 보안 모두 유리) |
-| 이름 | 옛 교통 관련 말 중 정류장을 뜻하는 순우리말 "나루" |
+## 주요 기능
 
-## 4. 기능
+| | 기능 | 이렇게 동작해요 |
+| :---: | --- | --- |
+| ⭐ | **즐겨찾기** | 역·정류장·버스 하나를 별표로 저장해요. 지하철은 시간표로 매초, 버스는 실시간으로 남은 시간이 줄어요. 길게 누르면 그룹·막차 알림, '편집'에서 순서를 바꿔요. |
+| 🏠 | **홈 화면 위젯** | 띄울 것을 위젯마다 골라요(순서대로·그룹·직접 고르기). 1줄 띠부터 큰 위젯까지 크기에 맞춰 배치하고, 배경 진하기와 글자색도 정해요. |
+| 🧭 | **길찾기** | 휴대폰 안에서 경로를 계산해요(RAPTOR). 걷기·버스·지하철을 실제 도로 위에 그리고, 버스만·지하철만도 골라요. 운행이 끝난 시간엔 첫차를 알려 줘요. |
+| 🚇 | **지하철 1호선** | 대전교통공사 시간표로 양방향 다음 열차, 첫차·막차를 보여 줘요. 노선도 모양으로 역을 고르고 기본 역을 정해요. |
+| 🚌 | **버스** | 정류장 실시간 도착, 노선 위 버스 위치, 운행 시간표(평일·토·일)를 봐요. 차고지에서 실제로 떠난 시각을 휴대폰에 모아 출발 예정 시각을 고쳐요. |
+| 📍 | **내 주변** | 가까운 정류장을 지도와 함께 보여 줘요. 반경은 직접 정해요. |
+| 🔔 | **막차 알림** | 걸어가는 시간까지 계산해서 막차 몇 분 전에 알려 줘요. |
 
-### 4.1 v1 구현 범위
+## 개인정보를 지켜요
 
-| 기능 | 설명 | 상태 |
-| --- | --- | --- |
-| 하단 탭 | 즐겨찾기 · 내 주변 · 검색 · 지하철 · 길찾기(v2 자리) | 구현 |
-| 지하철 탭 | 역 선택, 양방향 다음 열차, 남은 열차 목록, 첫차·막차 | 구현 |
-| 시간표 자동 전환 | 평일 / 주말·공휴일 (공사 시간표 기준, 토요일은 휴일 시간표). 새벽 3시 전은 전날 운행으로 처리 | 구현 |
-| 즐겨찾기 | 별표로 추가, 별칭, 도보 시간, 순서 변경, 보여 줄 버스 노선 | 구현 |
-| 즐겨찾기 그룹 | "집", "학원" 등 묶음과 활성 시간대. 지금 시간대 그룹이 먼저 보임 (자정 넘는 시간대 지원) | 구현 |
-| 나가야 할 시간 | 도보 시간을 빼고 탈 수 있는 첫 열차와 출발 시각 계산 | 구현 |
-| 막차 알림 | 막차 − 도보 시간 − 미리 알림(기본 30분)에 알림. 재부팅 후 다시 예약 | 구현 |
-| 홈 화면 위젯 | 작게(즐겨찾기 1개) / 크게(3개). 누르면 해당 화면으로 이동, 빈 곳을 누르면 새로고침 | 구현 |
-| 정류장 상세 | 표지판 정류장 번호(5자리, 7자리 정류소ID도 가능)로 노선별 도착 시간, 남은 정류장, 노선 종류, 첫차·막차, 30초 자동 갱신 | 구현 (실제 API로 확인) |
-| 오프라인 | 지하철 시간표가 앱에 들어 있어 네트워크 없이 동작 | 구현 |
-| 검색 | 지하철역 이름, 버스 정류장 이름(앱 내장 목록, 기기 안에서 검색), 정류장 번호, 내 즐겨찾기 | 구현 (정류장 3,545곳, 노선 141개 내장) |
-| 내 주변 | 카카오맵 위에 내 위치·반경·정류장 표시, 거리순 목록과 다음 도착 2개. 반경은 100m~2km 중 직접 고르고 저장 | 구현 (지하철역 제외, 지도는 카카오 키 필요) |
-| 노선 상세 | 정류장 상세에서 노선을 누르면 방향별 경유 정류장과 운행 중인 버스 위치, 30초 갱신 | 구현 |
-| 버스 번호 검색, 노선 즐겨찾기 | | 다음 버전 |
-| 다크 모드·접근성 | 시스템 설정을 따르는 다크 모드(위젯 포함), 글자 대비 4.5:1, 큰 글씨, 화면 읽기용 카드 문장 | 구현 |
-| 길찾기 | ODsay 또는 TMAP 대중교통 API | v2 |
+- **회원가입·광고·사용 통계가 없어요.** 즐겨찾기, 검색 기록, 위젯 설정은 휴대폰에만 있어요.
+- **위치는 휴대폰 밖으로 나가지 않아요.** 내 주변·길찾기 계산은 기기 안에서 해요.
+- 버스 정보를 받을 때 서버에는 **정류장·노선 번호만** 보내요.
+- 공공데이터 인증키는 앱에 넣지 않고 서버(Cloudflare Worker)에만 둬요.
+- 백업·기기 이전에서도 앱 데이터를 빼고, 잠금 화면 알림은 내용을 숨겨요.
 
-### 4.2 화면 흐름
+자세한 점검 내용은 [보안·개인정보 점검](docs/security.md)에 있어요.
 
-```
-하단 탭 ─┬─ 즐겨찾기 ──(카드 탭)──┬─ 지하철 탭 (역·방향)
-         │                       └─ 정류장 상세 ──(노선)── 노선 상세
-         ├─ 내 주변
-         ├─ 검색 ──(역 / 정류장 번호)── 지하철 탭 / 정류장 상세
-         ├─ 지하철
-         └─ 길찾기 [v2]
+## 어떻게 만들었나요
 
-홈 화면 위젯 ──(탭)── 해당 역 또는 정류장 화면
+```mermaid
+flowchart LR
+    subgraph Phone["안드로이드 휴대폰"]
+        UI["앱 화면<br/>Jetpack Compose"]
+        W["홈 화면 위젯<br/>Glance"]
+        R["길찾기 엔진<br/>RAPTOR (Kotlin)"]
+        D[("내장 데이터<br/>지하철 시간표 · 버스 노선 · 보행로")]
+        DB[("즐겨찾기<br/>Room · DataStore")]
+    end
+    P["프록시<br/>Cloudflare Worker"]
+    BIS["대전 버스정보시스템<br/>공공데이터 API"]
+    UI --- R
+    R --- D
+    UI --- DB
+    W --- DB
+    UI -- "정류장·노선 번호" --> P
+    W -- "정류장 번호" --> P
+    P -- "인증키" --> BIS
 ```
 
-## 5. 시스템 구조
-
-```
-┌──────────────── 안드로이드 앱 (나루) ────────────────┐
-│ ui/screens   Compose 화면                            │
-│ widget       Glance 위젯 + 갱신 예약                 │
-│ alarm        막차 알림 (AlarmManager)                │
-│ data/subway  TimetableEngine ← assets 시간표·공휴일  │
-│ data/fav     Room DB (즐겨찾기, 그룹)                │
-│ data/bus     Retrofit ──────────────┐                │
-└─────────────────────────────────────┼────────────────┘
-                                      │ HTTPS + 앱 토큰
-                          ┌───────────▼───────────┐
-                          │ Cloudflare Worker     │ 인증키 보관, 30초 캐시,
-                          │ GET /arrivals         │ IP당 분당 60회 제한
-                          └───────────┬───────────┘
-                                      │
-                          공공데이터포털: 대전광역시 정류소별 도착정보
-```
-
-### 5.1 기술 스택
-
-| 구분 | 선택 | 이유 |
-| --- | --- | --- |
-| UI | Jetpack Compose, Material 3 | 선언형 UI, 매초 갱신을 상태 하나로 처리 |
-| 위젯 | Jetpack Glance | 앱과 같은 Kotlin·Compose 문법으로 위젯 작성 |
-| 저장 | Room, DataStore | 즐겨찾기·그룹은 DB, 설정값은 DataStore |
-| 네트워크 | Retrofit, OkHttp, kotlinx.serialization | 프록시 JSON을 타입 안전하게 받음 |
-| 백그라운드 | AlarmManager, WorkManager | 막차 알림은 정확한 시각, 위젯 버스 정보는 15분 주기 |
-| 프록시 | Cloudflare Workers | 무료, 서버 관리 없음, 비밀 값 저장 기능 |
-
-### 5.2 시간표 계산 규칙 (`TimetableEngine`)
-
-- **운행일**: 새벽 3시 전은 전날 운행으로 본다. 00:04 막차는 전날 시간표 끝에 붙는다.
-- **시간표 종류**: 일요일·공휴일 → 휴일, 토요일 → 토요일, 나머지 → 평일.
-- **다음 열차**: 지금 분과 같은 분에 출발하는 열차는 아직 안 떠난 것으로 본다 (시간표가 분 단위).
-- **나갈 시간**: `출발까지 남은 분 − 도보 시간`. 0 이하면 "지금 출발", 음수인 열차는 건너뛴다.
-- **막차 알림 시각**: `막차 − 도보 시간 − 미리 알림 분`. 이미 지났으면 다음 운행일 막차로 예약한다.
-
-## 6. 보안 설계
-
-컴퓨터정보보안 관점에서 지킬 것을 먼저 정하고 구조를 맞췄다.
-
-| 위협 | 대응 |
+| 영역 | 사용한 것 |
 | --- | --- |
-| APK 분석으로 공공데이터 인증키 탈취 | 키를 앱에 넣지 않고 프록시의 `wrangler secret` 에만 저장 |
-| 프록시를 남이 마구 호출 (호출 한도 소진) | 앱 토큰 확인(상수 시간 비교), IP당 분당 60회 제한, 같은 정류장 30초 캐시 |
-| 프록시를 다른 API 중계에 악용 | `GET /arrivals?stopId=5자리 또는 7자리 숫자`, `GET /routes/{8자리}/buses` 만 허용, 나머지는 404·405 |
-| 위치 정보 노출 | 정확한 위치 권한을 요청하되 사용자가 대략적 위치를 골라도 동작(대략적 위치는 안드로이드가 수 km 단위로 흐려 엉뚱한 곳이 찍힘). 정류장 거리·길찾기 계산은 기기 안에서 하고 우리 프록시로 위치를 보내지 않음. 단, 내 주변 지도(카카오맵)를 그릴 때 카카오 서버는 보이는 지역을 알게 됨 (키가 없으면 지도 없이 목록만) |
-| 빌드 도구·라이브러리 바꿔치기 | Gradle 래퍼 검증, 의존성 SHA-256 검증(`gradle/verification-metadata.xml`), CI 액션 커밋 SHA 고정, Dependabot |
-| 통신 도청·변조 | 평문 HTTP 차단(`network_security_config`), `proxy.baseUrl` 이 https가 아니면 빌드 실패 |
-| 개인정보 유출 | 로그인·개인정보 수집 없음, 즐겨찾기는 기기 안에만 저장, `allowBackup=false` |
-| 알림 PendingIntent 악용 | 모든 PendingIntent에 `FLAG_IMMUTABLE`, 내부 리시버는 `exported=false` |
-| 리버스 엔지니어링 | 릴리스 빌드에 R8 코드 축소·난독화 |
+| 앱 | Kotlin, Jetpack Compose(Material 3), Glance 위젯, Room, DataStore, WorkManager |
+| 지도 | 카카오맵 SDK |
+| 서버 | Cloudflare Worker (GET만, 앱 토큰·호출 제한·짧은 캐시) |
+| 데이터 도구 | Python (시간표·노선·보행로 변환) |
+| 품질 | 단위 테스트, Android Lint, GitHub Actions CI, 의존성 sha256 검증 |
 
-**한계**: 앱 토큰은 APK를 풀면 보이므로 "아무나 못 쓰게 하는 1차 장벽"이다. 더 막으려면 Cloudflare Rate Limiting 규칙이나 Play Integrity API를 추가한다.
+## 직접 빌드하기
 
-## 7. 테스트 결과
-
-| 대상 | 방법 | 결과 |
-| --- | --- | --- |
-| 앱 단위 테스트 | `./gradlew testDebugUnitTest` 21개 (시간표 엔진, 공휴일, 실제 시간표 데이터) | 21/21 통과 |
-| 앱 빌드·린트 | `./gradlew assembleDebug lintDebug` | 통과 (린트 오류 0, 경고 49는 대부분 라이브러리 새 버전 안내) |
-| 시간표 도구 | `python -m unittest discover -s tools` 11개, `validate_timetable.py` | 11/11 통과, 검사 오류 0 (경고 3: 원본의 정류장 자정 막차) |
-| 버스 프록시 | `node --test` 14개 (실제 응답 파싱, 결과 없음, 게이트웨이·HTTP 오류, 5/7자리 주소, 키 정리, 호출 제한, 토큰 비교) | 14/14 통과 |
-| 배포된 프록시 | `GET /arrivals?stopId=43210` 실제 호출 | 200, 정류장 이름 확인 |
-| 실기기 동작 | 위젯, 알림, 화면, 다크 모드, TalkBack | **미실행** |
-
-엔진 단위 테스트가 확인한 항목: 자정 넘은 막차 정렬, 새벽 1시의 운행일, 다음 열차와 남은 분, 도보 시간으로 못 타는 열차 건너뛰기,
-자정 이후 막차 계산, 막차 이후 빈 목록, 요일·공휴일 판정, 시각 표기 변환, 자정을 넘는 그룹 시간대.
-
-## 8. 남은 과제
-
-남은 작업은 코딩 에이전트에게 바로 맡길 수 있는 지시서로 정리해 두었다.
-
-- **[docs/tasks/README.md](docs/tasks/README.md)**: 사람이 할 일(H1~H7)과 에이전트 작업(T01~T10), 선행 관계, 권장 순서
-- **[AGENTS.md](AGENTS.md)**: 에이전트가 이 저장소에서 지킬 규칙 (빌드 명령, 보안 규칙, 커밋·PR 방식)
-
-에이전트에게 맡길 때는 이렇게 쓴다.
-
-```
-AGENTS.md 를 읽고, docs/tasks/T01-first-build.md 작업을 수행해.
-완료 기준을 모두 확인한 뒤 task/T01-first-build 브랜치로 PR을 열어.
-```
-
-| 상태 | 작업 |
-| --- | --- |
-| 완료 | T01 첫 빌드, T05 버스 응답 확정, H3~H7 (API 신청, 응답 저장, 시간표, 프록시 배포) |
-| 진행 중 | T02 빌드 보안 (CI 첫 실행 확인), T03 실제 시간표·T09 UI (실기기 확인), T04 공휴일 (2027 공식 발표 후 재대조) |
-| 다음 | T06 정류장 이름 검색 → T07 내 주변, T08 노선 상세 |
-| 마지막 | T10 공개 전 점검 (H2 계정 2단계 인증 필요) |
-
-### 8.1 실제로 쓰기 전에 꼭 바꿔야 하는 데이터
-
-1. **지하철 시간표**: 반영 완료. 대전교통공사 공식 `열차운행시각표(2026.3.30.).xlsx`(2026-03-30 시행)를 변환해 넣었다.
-   원본 엑셀은 `data/`, 변환 결과는 `app/src/main/assets/subway_line1.json`(`isSample: false`).
-   공사 시간표는 평일과 "주말·휴일" 두 가지라 토요일에도 휴일 시간표를 쓴다. 시간표가 바뀌면 새 엑셀을 받아 다시 변환한다.
-   ```bash
-   python3 tools/djtc_xlsx_to_csv.py data/열차운행시각표.xlsx > data/timetable.csv
-   python3 tools/timetable_to_json.py data/timetable.csv --version YYYY-MM-DD > app/src/main/assets/subway_line1.json
-   python3 tools/validate_timetable.py app/src/main/assets/subway_line1.json
-   ```
-2. **공휴일**: `assets/holidays.json` 을 한국천문연구원 달력자료와 대조했다 (2026년부터 공휴일이 된 노동절·제헌절 포함).
-   2027년은 월력요항 공식 발표 전 자료라 `verified: false`. 발표 후 다시 대조한다.
-3. **버스 API 응답 형식**: 확정. 실제 응답으로 프록시 파싱을 맞췄다. 필드 표와 명세·실제 차이는 [docs/bus-api.md](docs/bus-api.md).
-   샘플은 `tools/fetch_bus_samples.ps1` 로 다시 받을 수 있다.
-
-### 8.2 로드맵
-
-| 버전 | 내용 |
-| --- | --- |
-| v0.2 | 실제 시간표·공휴일 반영, 버스 응답 형식 확정, 다크 모드·접근성 (실기기 테스트 남음) |
-| v0.3 | 정류소 정보 API로 정류장 이름 검색과 내 주변(위치 기반) |
-| v0.4 | 노선 정보 API로 노선 상세(버스 위치), 환승 대기시간 |
-| v1.0 | 길찾기(ODsay 또는 TMAP) |
-
-## 9. 실행 방법
-
-### 9.1 프록시 배포 (버스 기능을 쓸 때)
+JDK 17과 Android SDK가 필요해요.
 
 ```bash
-cd proxy
-npm test
-npx wrangler login
-npx wrangler secret put SERVICE_KEY   # 공공데이터포털 일반 인증키(Decoding)
-npx wrangler secret put APP_TOKEN     # 긴 무작위 문자열 (예: openssl rand -hex 32)
-npx wrangler deploy
+cp local.properties.example local.properties   # sdk.dir 만 채우면 빌드돼요
+./gradlew assembleDebug                         # 앱
+./gradlew testDebugUnitTest lintDebug           # 테스트·린트
+cd proxy && npm test                            # 프록시 테스트
 ```
 
-Windows에서는 `powershell -ExecutionPolicy Bypass -File tools\set_app_token.ps1` 이 새 앱 토큰을 만들어
-프록시와 `local.properties` 에 똑같이 넣고 한 번 호출해 확인한다 (토큰은 화면에 출력하지 않는다).
+버스 실시간 정보와 지도를 쓰려면 프록시 주소·앱 토큰과 카카오맵 키가 필요해요. 설정 방법은 [프로젝트 보고서 · 실행 방법](docs/REPORT.md#9-실행-방법)을 보세요.
 
-### 9.2 앱 빌드
+## 문서
 
-1. Android Studio에서 이 저장소를 연다.
-2. `local.properties.example` 을 참고해 `local.properties` 에 `proxy.baseUrl`, `proxy.appToken` 을 넣는다.
-   프록시 없이도 지하철 기능과 위젯은 동작한다.
-   내 주변 지도를 쓰려면 카카오 개발자 콘솔에서 앱을 만들고 Android 플랫폼(패키지 `com.daejeontransit.app`, 빌드하는 PC의 서명 키 해시)을 등록한 뒤,
-   카카오맵 사용 설정을 켜고 네이티브 앱 키를 `kakao.nativeAppKey` 에 넣는다. 비워 두면 지도 없이 목록만 보인다.
-   디버그 키 해시: `keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -storepass android | openssl sha1 -binary | openssl base64`
-3. 휴대폰을 개발자 모드 + USB 디버깅으로 연결하고 Run.
-4. 단위 테스트: `./gradlew test`
+| 문서 | 내용 |
+| --- | --- |
+| [프로젝트 보고서](docs/REPORT.md) | 배경, 설계, 테스트 결과, 실행 방법 |
+| [길찾기](docs/directions.md) | RAPTOR 엔진과 경로 데이터 |
+| [버스 API](docs/bus-api.md) | 대전 버스 API 필드와 프록시 응답 |
+| [보안·개인정보](docs/security.md) | 무엇이 어디로 가는지, 남은 위험 |
+| [차량 정보·혼잡도 계획](docs/bus-vehicle-congestion.md) | 저상버스·혼잡도 조사와 계획 |
+| [작업 목록](docs/tasks/README.md) | 진행 중인 작업과 상태 |
 
-## 10. 폴더 구조
+## 데이터 출처
 
-```
-app/src/main/java/com/daejeontransit/app/
-├── MainActivity.kt          하단 탭, 내비게이션, 위젯·알림에서 들어오는 화면 이동
-├── TransitApp.kt            의존성 컨테이너, 알림 채널
-├── data/
-│   ├── subway/              시간표 모델, TimetableEngine, TimetableRepository
-│   ├── bus/                 프록시 API, BusRepository(20초 메모리 캐시)
-│   ├── fav/                 Room 엔티티·DAO·DB, FavoriteRepository
-│   └── Settings.kt          막차 알림 미리 알림 분
-├── ui/
-│   ├── theme/               색·글꼴 (와이어프레임 기준)
-│   ├── components/          카드, 뱃지, 별표, 분할 버튼, 매초 시계
-│   └── screens/             즐겨찾기, 지하철, 정류장, 검색, 내 주변, 편집 시트
-├── widget/                  Glance 위젯, 위젯 데이터, 갱신 예약
-└── alarm/                   막차 알림 예약·수신, 부팅 후 재예약
-app/src/main/assets/         subway_line1.json(2026-03-30 시간표), holidays.json
-proxy/                       Cloudflare Worker와 테스트
-tools/                       공사 엑셀 → CSV → JSON 변환, 시간표 검사, 예시 시간표 생성
-docs/tasks/                  남은 작업 지시서 (에이전트 실행용)
-AGENTS.md, CLAUDE.md         코딩 에이전트 규칙
-```
-
-## 11. 참고 데이터
-
-- [대전광역시_정류소별 도착정보 조회](https://www.data.go.kr/data/15157920/openapi.do) (공공데이터포털)
-- [대전광역시_노선정보조회](https://www.data.go.kr/data/15157896/openapi.do)
-- [대전교통공사_역간 소요시간/거리/요금 조회](https://www.data.go.kr/data/15158794/openapi.do)
+- 대전교통공사 도시철도 1호선 시간표
+- 대전광역시 버스정보시스템 (공공데이터포털)
+- 보행로·역 위치 © [OpenStreetMap](https://www.openstreetmap.org/copyright) 기여자 (ODbL)

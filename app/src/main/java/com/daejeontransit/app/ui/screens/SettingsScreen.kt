@@ -205,6 +205,12 @@ fun SettingsScreen() {
             }
         }
         item {
+            Section("도움말") {
+                OutlinedButton(onClick = { scope.launch { s.setOnboardingDone(false) } }) { Text("사용 방법 다시 보기") }
+                Help("처음 열었을 때 나온 소개를 다시 보여 줘요.")
+            }
+        }
+        item {
             Section("개인정보") {
                 Text(
                     "나루는 회원가입, 광고, 사용 통계 수집이 없어요.\n" +
@@ -280,6 +286,8 @@ private suspend fun placedWidgets(context: Context): List<Pair<Int, String>> = r
 
 private fun openWidgetConfig(context: Context, appWidgetId: Int) {
     context.startActivity(
-        Intent(context, WidgetConfigActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId),
+        Intent(context, WidgetConfigActivity::class.java)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            .putExtra(WidgetConfigActivity.EXTRA_FROM_APP, true),
     )
 }

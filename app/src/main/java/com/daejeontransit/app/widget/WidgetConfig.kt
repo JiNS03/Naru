@@ -37,6 +37,8 @@ data class WidgetConfig(
     /** 배경 불투명도 0(배경 없음)~100(불투명) */
     val bgOpacity: Int = 100,
     val textTone: WidgetTextTone = WidgetTextTone.AUTO,
+    /** 이 위젯에 보일 최대 개수. 0 이면 자동(크기에 맞춰, [WidgetLayout] 표 참고) */
+    val maxItems: Int = 0,
 ) {
     /** 설정에 맞는 즐겨찾기를 보여 줄 순서대로 고른다. [all] 은 즐겨찾기 화면 순서. */
     fun select(all: List<Favorite>): List<Favorite> {
@@ -78,6 +80,7 @@ data class WidgetConfig(
         p[SHOW_TIME] = showTime
         p[BG_OPACITY] = bgOpacity.coerceIn(0, 100)
         p[TEXT_TONE] = textTone.name
+        p[MAX_ITEMS] = maxItems.coerceIn(0, MAX_ROWS)
     }
 
     companion object {
@@ -93,6 +96,7 @@ data class WidgetConfig(
         private val SHOW_TIME = booleanPreferencesKey("widget_show_time")
         private val BG_OPACITY = intPreferencesKey("widget_bg_opacity")
         private val TEXT_TONE = stringPreferencesKey("widget_text_tone")
+        private val MAX_ITEMS = intPreferencesKey("widget_max_items")
 
         /** 저장된 값이 깨졌거나 없으면 기본값으로 읽는다. */
         fun read(p: Preferences): WidgetConfig = WidgetConfig(
@@ -104,6 +108,7 @@ data class WidgetConfig(
             showTime = p[SHOW_TIME] ?: true,
             bgOpacity = (p[BG_OPACITY] ?: 100).coerceIn(0, 100),
             textTone = p[TEXT_TONE]?.let { runCatching { WidgetTextTone.valueOf(it) }.getOrNull() } ?: WidgetTextTone.AUTO,
+            maxItems = (p[MAX_ITEMS] ?: 0).coerceIn(0, MAX_ROWS),
         )
 
         /** 위젯 한 개에 보이는 최대 줄 수 (가장 큰 크기 기준) */

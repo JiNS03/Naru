@@ -53,12 +53,6 @@ class WidgetConfigTest {
     @Test fun `비어 있거나 깨진 값은 기본값`() {
         assertEquals(WidgetConfig(), WidgetConfig.read(mutablePreferencesOf()))
     }
-
-    @Test fun `위젯 높이에 맞는 줄 수`() {
-        assertEquals(1, TransitWidget.rowsFor(110f))
-        assertEquals(3, TransitWidget.rowsFor(221f))
-        assertEquals(6, TransitWidget.rowsFor(500f))
-    }
 }
 
 class WidgetLookConfigTest {

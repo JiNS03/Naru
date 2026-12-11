@@ -25,6 +25,19 @@ object BusFavorites {
             routeFilter = routeId,
         )
 
+    /**
+     * 화면에 쓸 (버스 번호, 정류장 이름). 버스 번호를 크게, 정류장을 그 아래 작게 쓴다.
+     * 노선 즐겨찾기("608번 · 시청")는 저장된 이름에서 나누고, 이름을 바꿨으면 [arrivingRoute] 를 번호로 쓴다.
+     * 정류장 전체 즐겨찾기는 지금 먼저 오는 버스 번호([arrivingRoute])를 번호로 쓴다. 번호를 모르면 null.
+     */
+    fun labels(favorite: Favorite, arrivingRoute: String?): Pair<String?, String> {
+        val m = ROUTE_TITLE.matchEntire(favorite.title)
+        if (parseRouteFilter(favorite.routeFilter).size == 1 && m != null) return m.groupValues[1] to m.groupValues[2]
+        return arrivingRoute to favorite.title
+    }
+
+    private val ROUTE_TITLE = Regex("""^(.+?)번 · (.+)$""")
+
     /** "급행1", "201" 처럼 화면에 보일 노선 이름. 급행·첨단은 번호 앞에 붙여 같은 번호의 다른 노선과 구분한다. */
     fun routeName(routeNo: String, routeType: String?): String =
         if (routeType == "급행" || routeType == "첨단") "$routeType$routeNo" else routeNo
