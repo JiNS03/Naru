@@ -2,6 +2,7 @@ package com.daejeontransit.app.widget
 
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.daejeontransit.app.data.fav.FavGroup
@@ -17,6 +18,9 @@ enum class WidgetSource(val label: String) {
 
 enum class WidgetKind(val label: String) { ALL("모두"), SUBWAY("지하철만"), BUS("버스만") }
 
+/** 위젯 글자색. 배경을 투명하게 하면 배경화면에 따라 골라야 읽힌다. */
+enum class WidgetTextTone(val label: String) { AUTO("자동"), LIGHT("밝은 글자"), DARK("어두운 글자") }
+
 /**
  * 위젯 하나의 설정. 위젯마다 따로 저장한다 (Glance 위젯 상태 = 위젯별 Preferences).
  * 휴대폰 안에만 저장되고, 즐겨찾기 ID만 들고 있다.
@@ -30,6 +34,9 @@ data class WidgetConfig(
     /** 비우면 자동 ("즐겨찾기" 또는 그룹 이름) */
     val title: String = "",
     val showTime: Boolean = true,
+    /** 배경 불투명도 0(배경 없음)~100(불투명) */
+    val bgOpacity: Int = 100,
+    val textTone: WidgetTextTone = WidgetTextTone.AUTO,
 ) {
     /** 설정에 맞는 즐겨찾기를 보여 줄 순서대로 고른다. [all] 은 즐겨찾기 화면 순서. */
     fun select(all: List<Favorite>): List<Favorite> {
@@ -69,6 +76,8 @@ data class WidgetConfig(
         p[KIND] = kind.name
         p[TITLE] = title.trim().take(MAX_TITLE)
         p[SHOW_TIME] = showTime
+        p[BG_OPACITY] = bgOpacity.coerceIn(0, 100)
+        p[TEXT_TONE] = textTone.name
     }
 
     companion object {
@@ -79,6 +88,8 @@ data class WidgetConfig(
         private val KIND = stringPreferencesKey("widget_kind")
         private val TITLE = stringPreferencesKey("widget_title")
         private val SHOW_TIME = booleanPreferencesKey("widget_show_time")
+        private val BG_OPACITY = intPreferencesKey("widget_bg_opacity")
+        private val TEXT_TONE = stringPreferencesKey("widget_text_tone")
 
         /** 저장된 값이 깨졌거나 없으면 기본값으로 읽는다. */
         fun read(p: Preferences): WidgetConfig = WidgetConfig(
@@ -88,6 +99,8 @@ data class WidgetConfig(
             kind = p[KIND]?.let { runCatching { WidgetKind.valueOf(it) }.getOrNull() } ?: WidgetKind.ALL,
             title = p[TITLE].orEmpty().take(MAX_TITLE),
             showTime = p[SHOW_TIME] ?: true,
+            bgOpacity = (p[BG_OPACITY] ?: 100).coerceIn(0, 100),
+            textTone = p[TEXT_TONE]?.let { runCatching { WidgetTextTone.valueOf(it) }.getOrNull() } ?: WidgetTextTone.AUTO,
         )
 
         /** 위젯 한 개에 보이는 최대 줄 수 (가장 큰 크기 기준) */

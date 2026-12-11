@@ -60,3 +60,18 @@ class WidgetConfigTest {
         assertEquals(6, TransitWidget.rowsFor(500f))
     }
 }
+
+class WidgetLookConfigTest {
+    @Test fun `배경 투명도와 글자색을 저장하고 읽는다`() {
+        val c = com.daejeontransit.app.widget.WidgetConfig(bgOpacity = 40, textTone = com.daejeontransit.app.widget.WidgetTextTone.LIGHT)
+        val p = androidx.datastore.preferences.core.mutablePreferencesOf()
+        c.write(p)
+        org.junit.Assert.assertEquals(c, com.daejeontransit.app.widget.WidgetConfig.read(p))
+    }
+
+    @Test fun `예전 위젯은 불투명 배경과 자동 글자색`() {
+        val c = com.daejeontransit.app.widget.WidgetConfig.read(androidx.datastore.preferences.core.mutablePreferencesOf())
+        org.junit.Assert.assertEquals(100, c.bgOpacity)
+        org.junit.Assert.assertEquals(com.daejeontransit.app.widget.WidgetTextTone.AUTO, c.textTone)
+    }
+}

@@ -13,7 +13,10 @@ import java.util.concurrent.TimeUnit
  * 버스 실시간 도착 정보. 공공데이터 인증키는 앱에 없다. 앱은 우리 프록시만 부른다.
  * 같은 정류장을 20초 안에 다시 물으면 메모리에 있는 결과를 돌려준다.
  */
-class BusRepository {
+/**
+ * [onFresh]: 서버에서 새 도착 정보를 받을 때마다 불린다 (출발 시각 배우기). 캐시로 돌려줄 때는 부르지 않는다.
+ */
+class BusRepository(private val onFresh: suspend (stopId: String, data: StopArrivals) -> Unit = { _, _ -> }) {
     private val api: BusApi by lazy {
         val client = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
@@ -45,7 +48,9 @@ class BusRepository {
             cache[stopId]?.let { (at, value) -> if (now - at < 20_000) return Result.success(value) }
         }
         if (!isConfigured()) return Result.failure(IllegalStateException("프록시 주소가 설정되지 않았어요 (local.properties)"))
-        return runCatching { api.arrivals(stopId) }.onSuccess { cache[stopId] = now to it }
+        val result = runCatching { api.arrivals(stopId) }.onSuccess { cache[stopId] = now to it }
+        result.getOrNull()?.let { runCatching { onFresh(stopId, it) } }
+        return result
     }
 
     fun lastKnown(stopId: String): StopArrivals? = cache[stopId]?.second

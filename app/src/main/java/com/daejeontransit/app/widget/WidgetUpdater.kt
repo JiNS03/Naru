@@ -35,6 +35,9 @@ import java.util.concurrent.TimeUnit
 object WidgetUpdater {
     private const val WORK_NAME = "widget_refresh"
 
+    /** 화면이 닫힌 뒤에도 끝내야 하는 위젯 갱신용 (설정 저장 직후 등) */
+    val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     suspend fun updateNow(context: Context) {
         TransitWidget().updateAll(context)
     }

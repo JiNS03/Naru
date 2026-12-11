@@ -3,6 +3,7 @@ package com.daejeontransit.app.widget
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -22,6 +23,7 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
+import androidx.glance.unit.ColorProvider as GlanceColor
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
@@ -43,12 +45,28 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
-// 앱 테마(TransitPalette)와 같은 값. 시스템 다크 모드를 따른다.
-private val Ink = ColorProvider(day = LightTransitPalette.ink, night = DarkTransitPalette.ink)
-private val Sub = ColorProvider(day = LightTransitPalette.subInk, night = DarkTransitPalette.subInk)
-private val Urgent = ColorProvider(day = LightTransitPalette.urgent, night = DarkTransitPalette.urgent)
-private val Bg = ColorProvider(day = LightTransitPalette.surface, night = DarkTransitPalette.surface)
-private val Line = ColorProvider(day = LightTransitPalette.divider, night = DarkTransitPalette.divider)
+/** 위젯 색. 기본은 앱 테마(TransitPalette)와 같고 시스템 다크 모드를 따른다. 글자색을 고르면 밝게/어둡게 고정. */
+private class WColors(val ink: GlanceColor, val sub: GlanceColor, val urgent: GlanceColor, val line: GlanceColor, val bg: GlanceColor?)
+
+private fun colorsFor(state: WidgetState): WColors {
+    val a = state.bgOpacity.coerceIn(0, 100) / 100f
+    val bg = if (a <= 0f) null else ColorProvider(
+        day = LightTransitPalette.surface.copy(alpha = a),
+        night = DarkTransitPalette.surface.copy(alpha = a),
+    )
+    fun pick(light: Color, dark: Color): GlanceColor = when (state.textTone) {
+        WidgetTextTone.AUTO -> ColorProvider(day = light, night = dark)
+        WidgetTextTone.DARK -> ColorProvider(day = light, night = light)
+        WidgetTextTone.LIGHT -> ColorProvider(day = dark, night = dark)
+    }
+    return WColors(
+        ink = pick(LightTransitPalette.ink, DarkTransitPalette.ink),
+        sub = pick(LightTransitPalette.subInk, DarkTransitPalette.subInk),
+        urgent = pick(LightTransitPalette.urgent, DarkTransitPalette.urgent),
+        line = pick(LightTransitPalette.divider, DarkTransitPalette.divider),
+        bg = bg,
+    )
+}
 
 class TransitWidget : GlanceAppWidget() {
     companion object {
@@ -78,34 +96,41 @@ class TransitWidget : GlanceAppWidget() {
 private fun WidgetContent(context: Context, state: WidgetState) {
     val size = LocalSize.current
     val small = size.width < 200.dp
+    val c = colorsFor(state)
+    val base = GlanceModifier.fillMaxSize().cornerRadius(22.dp)
     Column(
-        GlanceModifier.fillMaxSize().background(Bg).cornerRadius(22.dp).padding(horizontal = 14.dp, vertical = 12.dp)
+        (if (c.bg != null) base.background(c.bg) else base).padding(horizontal = 14.dp, vertical = 12.dp)
             .clickable(actionRunCallback<RefreshAction>()),
     ) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 state.header,
-                style = TextStyle(color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1,
                 modifier = GlanceModifier.defaultWeight(),
             )
-            if (state.showTime) Text("↻ ${state.updatedAt}", style = TextStyle(color = Sub, fontSize = 11.sp))
+            // 새로고침 버튼 (누르면 버스 정보를 새로 받는다). 시각을 숨겨도 버튼은 남긴다.
+            Text(
+                if (state.showTime) "↻ ${state.updatedAt}" else "↻",
+                style = TextStyle(color = c.sub, fontSize = if (state.showTime) 12.sp else 16.sp),
+                modifier = GlanceModifier.padding(start = 8.dp, top = 2.dp, bottom = 2.dp).clickable(actionRunCallback<RefreshAction>()),
+            )
         }
         if (state.rows.isEmpty()) {
             Spacer(GlanceModifier.height(8.dp))
             Text(
                 if (state.noFavorites) "앱에서 즐겨찾기를 추가하세요" else "보여 줄 즐겨찾기가 없어요. 위젯을 길게 눌러 설정을 바꿔 보세요.",
-                style = TextStyle(color = Sub, fontSize = 13.sp),
+                style = TextStyle(color = c.sub, fontSize = 13.sp),
             )
             return@Column
         }
         if (small) {
-            SmallRow(context, state.rows.first())
+            SmallRow(context, state.rows.first(), c)
         } else {
             val rows = state.rows.take(TransitWidget.rowsFor(size.height.value))
             rows.forEachIndexed { i, row ->
-                if (i > 0) Spacer(GlanceModifier.fillMaxWidth().height(1.dp).background(Line))
-                MediumRow(context, row)
+                if (i > 0) Spacer(GlanceModifier.fillMaxWidth().height(1.dp).background(c.line))
+                MediumRow(context, row, c)
             }
         }
     }
@@ -120,29 +145,29 @@ private fun openIntent(context: Context, row: WidgetRow): Intent =
     }
 
 @Composable
-private fun SmallRow(context: Context, row: WidgetRow) {
+private fun SmallRow(context: Context, row: WidgetRow, c: WColors) {
     Column(GlanceModifier.fillMaxSize().padding(top = 4.dp).clickable(actionStartActivity(openIntent(context, row)))) {
-        Text(row.title, style = TextStyle(color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-        Text(row.subtitle, style = TextStyle(color = Sub, fontSize = 12.sp), maxLines = 1)
+        Text(row.title, style = TextStyle(color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        Text(row.subtitle, style = TextStyle(color = c.sub, fontSize = 12.sp), maxLines = 1)
         Spacer(GlanceModifier.defaultWeight())
-        Text(row.big, style = TextStyle(color = if (row.urgent) Urgent else Ink, fontSize = 30.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-        Text(row.small, style = TextStyle(color = Sub, fontSize = 12.sp), maxLines = 1)
+        Text(row.big, style = TextStyle(color = if (row.urgent) c.urgent else c.ink, fontSize = 30.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        Text(row.small, style = TextStyle(color = c.sub, fontSize = 12.sp), maxLines = 1)
     }
 }
 
 @Composable
-private fun MediumRow(context: Context, row: WidgetRow) {
+private fun MediumRow(context: Context, row: WidgetRow, c: WColors) {
     Row(
         GlanceModifier.fillMaxWidth().padding(vertical = 5.dp).clickable(actionStartActivity(openIntent(context, row))),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(GlanceModifier.defaultWeight()) {
-            Text(row.title, style = TextStyle(color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-            Text(row.subtitle, style = TextStyle(color = Sub, fontSize = 12.sp), maxLines = 1)
+            Text(row.title, style = TextStyle(color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+            Text(row.subtitle, style = TextStyle(color = c.sub, fontSize = 12.sp), maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(row.big, style = TextStyle(color = if (row.urgent) Urgent else Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-            Text(row.small, style = TextStyle(color = Sub, fontSize = 11.sp), maxLines = 1)
+            Text(row.big, style = TextStyle(color = if (row.urgent) c.urgent else c.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+            Text(row.small, style = TextStyle(color = c.sub, fontSize = 11.sp), maxLines = 1)
         }
     }
 }

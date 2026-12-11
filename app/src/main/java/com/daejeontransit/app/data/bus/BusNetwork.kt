@@ -101,14 +101,27 @@ object BusNetworkMath {
     /**
      * 차고지 대기 버스 표시 문구 (크게, 작게). 예: ("14:20 출발", "차고지 대기 · 배차 간격 기준 예상")
      * [dayKey] 는 DayType.key. 그 요일 시간표가 없으면 평일 시간표를 쓴다.
+     * [learned] 는 이 휴대폰에 기록된 실제 출발 시각(하루 분, 같은 요일 종류). 있으면 그 회차는 기록을 따른다.
      */
-    fun waitingLabel(route: BusRoute?, dayKey: String, nowMinute: Int): Pair<String, String> {
+    fun waitingLabel(route: BusRoute?, dayKey: String, nowMinute: Int, learned: List<Int> = emptyList()): Pair<String, String> {
         val day = route?.schedule?.get(dayKey) ?: route?.schedule?.get("weekday")
             ?: return "대기 중" to "차고지 대기 · 출발 시각 정보 없음"
-        val next = nextOriginDeparture(day, nowMinute)
+        val (next, fromRecord) = nextLearnedDeparture(day, nowMinute, learned)
             ?: return "대기 중" to "차고지 대기 · 오늘 운행 시간이 끝났어요"
         val m = ((next % (24 * 60)) + 24 * 60) % (24 * 60)
-        return "%02d:%02d 출발".format(m / 60, m % 60) to "차고지 대기 · 배차 간격 기준 예상"
+        return "%02d:%02d 출발".format(m / 60, m % 60) to
+            (if (fromRecord) "차고지 대기 · 실제 출발 기록 기준" else "차고지 대기 · 배차 간격 기준 예상")
+    }
+
+    /** [nowMinute] 이후 첫 출발 (기록으로 고친 시간표 기준). 두 번째 값은 기록으로 고친 회차인지. 막차가 지났으면 null. */
+    fun nextLearnedDeparture(day: DaySchedule, nowMinute: Int, learned: List<Int>): Pair<Int, Boolean>? {
+        if (learned.isEmpty()) return nextOriginDeparture(day, nowMinute)?.let { it to false }
+        val slots = DepartureLearning.adjust(departureTimes(day.first, day.last, day.interval), learned, day.interval)
+        if (slots.isEmpty()) return null
+        val first = slots.first().first
+        val last = slots.last().first
+        val now = if (nowMinute < first && nowMinute + 24 * 60 <= last) nowMinute + 24 * 60 else nowMinute
+        return slots.firstOrNull { it.first >= now }
     }
 
     /**

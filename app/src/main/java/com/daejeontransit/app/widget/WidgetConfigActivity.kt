@@ -1,5 +1,11 @@
 package com.daejeontransit.app.widget
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material3.Slider
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
@@ -103,8 +109,10 @@ class WidgetConfigActivity : ComponentActivity() {
         lifecycleScope.launch {
             val glanceId = GlanceAppWidgetManager(this@WidgetConfigActivity).getGlanceIdBy(widgetId)
             updateAppWidgetState(this@WidgetConfigActivity, glanceId) { config.write(it) }
-            TransitWidget().update(this@WidgetConfigActivity, glanceId)
             setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+            // 설정은 저장했으니 화면은 바로 닫고, 위젯은 앱 범위에서 다시 그린다 (버스 정보를 받는 동안 기다리지 않게).
+            val app = applicationContext
+            WidgetUpdater.background.launch { TransitWidget().update(app, glanceId) }
             finish()
         }
     }
@@ -123,6 +131,8 @@ private fun WidgetConfigScreen(widgetId: Int, onDone: (WidgetConfig) -> Unit) {
     var kind by remember { mutableStateOf(WidgetKind.ALL) }
     var title by remember { mutableStateOf("") }
     var showTime by remember { mutableStateOf(true) }
+    var bgOpacity by remember { mutableStateOf(100) }
+    var textTone by remember { mutableStateOf(WidgetTextTone.AUTO) }
     val scope = rememberCoroutineScope()
 
     // 이미 있는 위젯이면 지금 설정을 불러온다.
@@ -132,6 +142,7 @@ private fun WidgetConfigScreen(widgetId: Int, onDone: (WidgetConfig) -> Unit) {
             WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId))
         }.getOrNull()?.let {
             source = it.source; groupId = it.groupId; picked = it.picked; kind = it.kind; title = it.title; showTime = it.showTime
+            bgOpacity = it.bgOpacity; textTone = it.textTone
         }
         loaded = true
     }
@@ -139,7 +150,7 @@ private fun WidgetConfigScreen(widgetId: Int, onDone: (WidgetConfig) -> Unit) {
         if (source == WidgetSource.GROUP && groupId == null) groupId = groups.firstOrNull()?.id
     }
 
-    val config = WidgetConfig(source, groupId, picked, kind, title, showTime)
+    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, bgOpacity, textTone)
     val preview = config.select(favorites)
     val canSave = loaded && when (source) {
         WidgetSource.GROUP -> groupId != null
@@ -223,6 +234,32 @@ private fun WidgetConfigScreen(widgetId: Int, onDone: (WidgetConfig) -> Unit) {
                     Switch(checked = showTime, onCheckedChange = { showTime = it })
                 }
             }
+            item { Label("배경 투명도 · ${if (bgOpacity == 0) "배경 없음" else "$bgOpacity%"}") }
+            item {
+                Slider(
+                    value = bgOpacity.toFloat(),
+                    onValueChange = { bgOpacity = ((it / 10).roundToInt() * 10).coerceIn(0, 100) },
+                    valueRange = 0f..100f,
+                    steps = 9,
+                    modifier = Modifier.semantics { contentDescription = "배경 불투명도 ${bgOpacity}퍼센트" },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(100 to "불투명", 60 to "반투명", 0 to "배경 없음").forEach { (v, l) ->
+                        FilterChip(selected = bgOpacity == v, onClick = { bgOpacity = v }, label = { Text(l) })
+                    }
+                }
+            }
+            item { Label("글자색") }
+            item {
+                Segmented(WidgetTextTone.entries.map { it to it.label }, textTone, onSelect = { textTone = it })
+                Text(
+                    "배경을 투명하게 했다면 배경화면이 어두우면 밝은 글자, 밝으면 어두운 글자를 고르세요.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            item { Label("미리보기") }
+            item { WidgetPreview(config.header(groups), preview.take(3).map { it.title }, bgOpacity, textTone, showTime) }
             item {
                 Text(
                     if (preview.isEmpty()) "지금 설정으로는 보여 줄 즐겨찾기가 없어요."
@@ -266,4 +303,45 @@ private fun PickRow(fav: Favorite, order: Int, enabled: Boolean, onClick: () -> 
 @Composable
 private fun Label(text: String) {
     Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TransitColors.SubInk)
+}
+
+/** 위젯 모양 미리보기. 배경화면 대신 밝은·어두운 줄무늬 위에 그려 투명도와 글자색을 확인한다. */
+@Composable
+private fun WidgetPreview(header: String, titles: List<String>, bgOpacity: Int, tone: WidgetTextTone, showTime: Boolean) {
+    val darkSystem = isSystemInDarkTheme()
+    val palette = if (darkSystem) com.daejeontransit.app.ui.theme.DarkTransitPalette else com.daejeontransit.app.ui.theme.LightTransitPalette
+    val ink = when (tone) {
+        WidgetTextTone.AUTO -> palette.ink
+        WidgetTextTone.DARK -> com.daejeontransit.app.ui.theme.LightTransitPalette.ink
+        WidgetTextTone.LIGHT -> com.daejeontransit.app.ui.theme.DarkTransitPalette.ink
+    }
+    val sub = when (tone) {
+        WidgetTextTone.AUTO -> palette.subInk
+        WidgetTextTone.DARK -> com.daejeontransit.app.ui.theme.LightTransitPalette.subInk
+        WidgetTextTone.LIGHT -> com.daejeontransit.app.ui.theme.DarkTransitPalette.subInk
+    }
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xFF2E3A59), Color(0xFF7FA7D9), Color(0xFFF1E3C8))))
+            .padding(16.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(palette.surface.copy(alpha = bgOpacity / 100f))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row {
+                Text(header, color = ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(if (showTime) "↻ 12:30" else "↻", color = sub, fontSize = 12.sp)
+            }
+            if (titles.isEmpty()) Text("보여 줄 즐겨찾기가 없어요", color = sub, fontSize = 13.sp)
+            titles.forEach { t ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(t, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
+                    Text("5분", color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 }

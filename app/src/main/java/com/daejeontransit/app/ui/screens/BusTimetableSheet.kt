@@ -1,5 +1,8 @@
 package com.daejeontransit.app.ui.screens
 
+import androidx.compose.runtime.LaunchedEffect
+import com.daejeontransit.app.transitApp
+import com.daejeontransit.app.data.bus.DepartureLearning
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,6 +50,9 @@ import com.daejeontransit.app.ui.theme.TransitColors
 @Composable
 fun BusTimetableSheet(route: BusRoute, today: DayType, nowMinute: Int, onDismiss: () -> Unit) {
     var day by remember { mutableStateOf(today) }
+    val app = androidx.compose.ui.platform.LocalContext.current.transitApp
+    var learned by remember { mutableStateOf(emptyList<Int>()) }
+    LaunchedEffect(route.id, day) { learned = app.departures.minutes(route.id, day.key) }
     val schedule = route.schedule[day.key] ?: route.schedule["weekday"]
 
     ModalBottomSheet(
@@ -78,6 +84,7 @@ fun BusTimetableSheet(route: BusRoute, today: DayType, nowMinute: Int, onDismiss
                 title = "${route.start ?: "기점"} 출발",
                 first = schedule.first, last = schedule.last, interval = schedule.interval,
                 nowMinute = nowMinute.takeIf { day == today },
+                learned = learned, // 차고지 출발 기록은 기점 쪽에만 해당
             )
             if (schedule.turnFirst != null && schedule.turnLast != null) {
                 TimesBlock(
@@ -92,8 +99,19 @@ fun BusTimetableSheet(route: BusRoute, today: DayType, nowMinute: Int, onDismiss
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TimesBlock(title: String, first: String, last: String, interval: Int, nowMinute: Int?) {
-    val times = BusNetworkMath.departureTimes(first, last, interval)
+private fun TimesBlock(title: String, first: String, last: String, interval: Int, nowMinute: Int?, learned: List<Int> = emptyList()) {
+    // 이 휴대폰에 기록된 실제 출발이 있으면 그 회차를 고친다 (첫차·막차는 공식 값 그대로).
+    val base = BusNetworkMath.departureTimes(first, last, interval)
+    val raw = DepartureLearning.adjust(base, learned, interval)
+    val adjusted = raw.mapIndexed { i, p ->
+        when (i) {
+            0 -> base.first() to false
+            raw.lastIndex -> base.last() to false
+            else -> p
+        }
+    }
+    val times = adjusted.map { it.first }
+    val recorded = adjusted.filter { it.second }.map { it.first }.toSet()
     // 새벽(자정 넘는 막차 시간대)은 전날 운행으로 본다.
     val now = nowMinute?.let { n -> if (times.isNotEmpty() && n < times.first() && n + 24 * 60 <= times.last()) n + 24 * 60 else n }
     val next = now?.let { n -> times.firstOrNull { it >= n } }
@@ -112,6 +130,12 @@ private fun TimesBlock(title: String, first: String, last: String, interval: Int
         // 오늘이면 지난 시각은 접어 두고 다음 출발부터 보여 준다 (첫차는 늘 보인다).
         var showPast by remember { mutableStateOf(false) }
         val pastCount = if (now == null) 0 else times.drop(1).count { it < now }
+        if (recorded.isNotEmpty()) {
+            Text(
+                "초록색 시각 ${recorded.size}개는 이 휴대폰에서 기록한 실제 출발(최근 4주)이에요.",
+                fontSize = 12.sp, color = TransitColors.Line1,
+            )
+        }
         if (pastCount > 0) {
             TextButton(onClick = { showPast = !showPast }) {
                 Text(if (showPast) "지난 시각 접기" else "지난 시각 ${pastCount}개 보기")
@@ -123,6 +147,7 @@ private fun TimesBlock(title: String, first: String, last: String, interval: Int
                 val official = i == 0 || i == times.lastIndex
                 val past = now != null && t < now
                 val isNext = t == next
+                val rec = t in recorded
                 val label = BusNetworkMath.minuteToClock(t)
                 Text(
                     label,
@@ -139,15 +164,17 @@ private fun TimesBlock(title: String, first: String, last: String, interval: Int
                             contentDescription = label + when {
                                 i == 0 -> " 첫차"
                                 i == times.lastIndex -> " 막차"
+                                rec -> " 실제 기록"
                                 else -> " 예상"
                             } + if (isNext) ", 다음 출발" else ""
                         },
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     fontSize = 14.sp,
-                    fontWeight = if (official || isNext) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (official || isNext || rec) FontWeight.Bold else FontWeight.Normal,
                     color = when {
                         isNext -> TransitColors.OnPrimary
                         past -> TransitColors.Faint
+                        rec -> TransitColors.Line1
                         else -> TransitColors.Ink
                     },
                 )

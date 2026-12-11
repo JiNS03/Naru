@@ -35,9 +35,9 @@ private val ARRIVING_MESSAGES = setOf("곧 도착", "진입 중")
  * [elapsedSec]: 프록시가 정보를 받아 온 뒤 지난 초. 남은 시간을 매초 줄여서 보여 주는 데 쓴다.
  * 3분 미만은 "2분 10초"처럼 초까지, 1분 미만은 "곧 도착".
  */
-fun busArrivalText(a: BusArrival, route: BusRoute?, dayKey: String, nowMinute: Int, elapsedSec: Long = 0): BusArrivalText {
+fun busArrivalText(a: BusArrival, route: BusRoute?, dayKey: String, nowMinute: Int, elapsedSec: Long = 0, learned: List<Int> = emptyList()): BusArrivalText {
     if (a.isWaitingAtGarage) {
-        val (big, note) = BusNetworkMath.waitingLabel(route, dayKey, nowMinute)
+        val (big, note) = BusNetworkMath.waitingLabel(route, dayKey, nowMinute, learned)
         val spoken = if (big.endsWith("출발")) "차고지 대기, ${big.removeSuffix(" 출발")} 출발 예정" else note
         return BusArrivalText(big, note, urgent = false, spoken = spoken)
     }
@@ -58,11 +58,16 @@ fun busArrivalText(a: BusArrival, route: BusRoute?, dayKey: String, nowMinute: I
 }
 
 /** 도착 목록에 나온 노선들의 시간표(내장 데이터)와 오늘의 요일 종류. 차고지 대기 버스 표시용. */
-class RouteClock(val routes: Map<String, BusRoute>, val dayKey: String) {
+class RouteClock(
+    val routes: Map<String, BusRoute>,
+    val dayKey: String,
+    /** 노선ID → 이 휴대폰에 기록된 오늘 요일 종류의 실제 출발 시각(하루 분) */
+    val learned: Map<String, List<Int>> = emptyMap(),
+) {
     /** [fetchedAt]: 프록시가 원본을 받아 온 시각(epoch ms). 지난 만큼 남은 시간을 줄인다. */
     fun text(a: BusArrival, fetchedAt: Long? = null, now: LocalDateTime = LocalDateTime.now()): BusArrivalText {
         val elapsed = fetchedAt?.let { (System.currentTimeMillis() - it) / 1000 } ?: 0L
-        return busArrivalText(a, a.routeId?.let { routes[it] }, dayKey, now.hour * 60 + now.minute, elapsed)
+        return busArrivalText(a, a.routeId?.let { routes[it] }, dayKey, now.hour * 60 + now.minute, elapsed, a.routeId?.let { learned[it] }.orEmpty())
     }
 }
 
@@ -74,7 +79,8 @@ fun rememberRouteClock(routeIds: Collection<String?>): RouteClock {
     LaunchedEffect(ids) {
         val day = app.timetables.dayTypeFor(LocalDateTime.now()).key
         val routes = ids.mapNotNull { id -> app.busNetwork.route(id)?.let { id to it } }.toMap()
-        clock = RouteClock(routes, day)
+        val learned = ids.associateWith { app.departures.minutes(it, day) }.filterValues { it.isNotEmpty() }
+        clock = RouteClock(routes, day, learned)
     }
     return clock
 }

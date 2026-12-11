@@ -12,6 +12,7 @@ import com.daejeontransit.app.alarm.LastTrainScheduler
 import com.daejeontransit.app.data.Settings
 import com.daejeontransit.app.data.bus.BusNetworkRepository
 import com.daejeontransit.app.data.bus.BusRepository
+import com.daejeontransit.app.data.bus.DepartureLog
 import com.daejeontransit.app.data.directions.DirectionsRepository
 import com.daejeontransit.app.data.fav.AppDatabase
 import com.daejeontransit.app.data.fav.FavoriteRepository
@@ -23,7 +24,9 @@ class TransitApp : Application() {
     private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val timetables by lazy { TimetableRepository(this) }
     val favorites by lazy { FavoriteRepository(AppDatabase.get(this).favoriteDao()) }
-    val bus by lazy { BusRepository() }
+    /** 실제 출발 시각 기록 (휴대폰 안에만) */
+    val departures by lazy { DepartureLog(this) }
+    val bus by lazy { BusRepository { stopId, data -> departures.observe(stopId, data) { timetables.dayTypeFor(it).key } } }
     val busNetwork by lazy { BusNetworkRepository(this) }
     val directions by lazy { DirectionsRepository(this, busNetwork, timetables) }
     val settings by lazy { Settings(this) }
