@@ -1,5 +1,7 @@
 package com.daejeontransit.app.widget
 
+import androidx.glance.layout.width
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.currentState
 import androidx.datastore.preferences.core.Preferences
 import androidx.compose.runtime.setValue
@@ -77,16 +79,19 @@ private fun colorsFor(state: WidgetState): WColors {
 
 class TransitWidget : GlanceAppWidget() {
     companion object {
-        private val SMALL = DpSize(110.dp, 110.dp)
-        private val MEDIUM = DpSize(250.dp, 110.dp)
-        private val TALL = DpSize(250.dp, 220.dp)
-        private val LARGE = DpSize(250.dp, 330.dp)
-
-        /** 위젯 높이에 들어가는 줄 수 (머리글·여백 약 40dp, 한 줄 약 52dp, 실기기에서 잰 값) */
-        fun rowsFor(heightDp: Float): Int = ((heightDp - 40f) / 52f).toInt().coerceIn(1, WidgetConfig.MAX_ROWS)
+        /**
+         * 크기마다 따로 그린다. 런처는 위젯 크기에 들어가는 가장 큰 것을 고른다.
+         * 가로 띠(1줄) · 좁은 세로 · 보통 · 넓은 모양을 높이별로 둔다. 배치는 [WidgetLayout] 이 정한다.
+         */
+        private val SIZES = setOf(
+            DpSize(110.dp, 40.dp), DpSize(230.dp, 40.dp), DpSize(345.dp, 40.dp), DpSize(460.dp, 40.dp),
+            DpSize(110.dp, 110.dp), DpSize(110.dp, 220.dp),
+            DpSize(230.dp, 110.dp), DpSize(230.dp, 220.dp), DpSize(230.dp, 330.dp),
+            DpSize(330.dp, 110.dp), DpSize(330.dp, 220.dp), DpSize(330.dp, 330.dp),
+        )
     }
 
-    override val sizeMode = SizeMode.Responsive(setOf(SMALL, MEDIUM, TALL, LARGE))
+    override val sizeMode = SizeMode.Responsive(SIZES)
 
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -117,40 +122,114 @@ class TransitWidget : GlanceAppWidget() {
 @Composable
 private fun WidgetContent(context: Context, state: WidgetState) {
     val size = LocalSize.current
-    val small = size.width < 200.dp
     val c = colorsFor(state)
+    val plan = WidgetLayout.plan(size.width.value, size.height.value, state.rows.size, state.maxItems)
+    val strip = plan.kind == WidgetLayout.Kind.STRIP
     val base = GlanceModifier.fillMaxSize().cornerRadius(22.dp)
     Column(
-        (if (c.bg != null) base.background(c.bg) else base).padding(horizontal = 14.dp, vertical = 12.dp)
+        (if (c.bg != null) base.background(c.bg) else base)
+            .padding(horizontal = if (strip) 10.dp else 14.dp, vertical = if (strip) 6.dp else 12.dp)
             .clickable(actionRunCallback<RefreshAction>()),
+        verticalAlignment = if (strip) Alignment.CenterVertically else Alignment.Top,
     ) {
-        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                state.header,
-                style = TextStyle(color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                maxLines = 1,
-                modifier = GlanceModifier.defaultWeight(),
-            )
-            // 새로고침 버튼 (누르면 버스 정보를 새로 받는다). 시각을 숨겨도 버튼은 남긴다.
-            Text(
-                if (state.showTime) "↻ ${state.updatedAt}" else "↻",
-                style = TextStyle(color = c.sub, fontSize = if (state.showTime) 12.sp else 16.sp),
-                modifier = GlanceModifier.padding(start = 8.dp, top = 2.dp, bottom = 2.dp).clickable(actionRunCallback<RefreshAction>()),
-            )
-        }
+        if (plan.header) Header(state, c)
         if (state.rows.isEmpty()) {
-            Spacer(GlanceModifier.height(8.dp))
+            Spacer(GlanceModifier.height(6.dp))
             Text(
                 if (state.noFavorites) "앱에서 즐겨찾기를 추가하세요" else "보여 줄 즐겨찾기가 없어요. 위젯을 길게 눌러 설정을 바꿔 보세요.",
                 style = TextStyle(color = c.sub, fontSize = 13.sp),
+                maxLines = if (strip) 1 else 3,
             )
             return@Column
         }
-        if (small) {
-            SmallRow(context, state.rows.first(), c)
-        } else {
-            val rows = state.rows.take(TransitWidget.rowsFor(size.height.value))
-            rows.forEach { row -> MediumRow(context, row, c) }
+        val rows = state.rows.take(plan.count)
+        when (plan.kind) {
+            WidgetLayout.Kind.STRIP -> Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                rows.forEach { row -> StripCell(context, row, c, GlanceModifier.defaultWeight()) }
+            }
+            WidgetLayout.Kind.HERO -> HeroCell(context, rows.first(), c, plan)
+            WidgetLayout.Kind.LIST -> if (plan.columns == 1) {
+                Column(GlanceModifier.fillMaxSize()) {
+                    rows.forEach { row -> ListCell(context, row, c, plan, GlanceModifier.defaultWeight()) }
+                }
+            } else {
+                // 넓고 큰 위젯: 2열
+                val perColumn = (rows.size + 1) / 2
+                Row(GlanceModifier.fillMaxSize()) {
+                    rows.chunked(perColumn).forEachIndexed { i, col ->
+                        if (i > 0) Spacer(GlanceModifier.width(12.dp))
+                        Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
+                            col.forEach { row -> ListCell(context, row, c, plan, GlanceModifier.defaultWeight()) }
+                            // 열 길이를 맞춰 줄 높이를 같게
+                            repeat(perColumn - col.size) { Spacer(GlanceModifier.defaultWeight()) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(state: WidgetState, c: WColors) {
+    Row(GlanceModifier.fillMaxWidth().padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            state.header,
+            style = TextStyle(color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            modifier = GlanceModifier.defaultWeight(),
+        )
+        // 새로고침 버튼 (누르면 버스 정보를 새로 받는다). 시각을 숨겨도 버튼은 남긴다.
+        Text(
+            if (state.showTime) "↻ ${state.updatedAt}" else "↻",
+            style = TextStyle(color = c.sub, fontSize = if (state.showTime) 12.sp else 16.sp),
+            modifier = GlanceModifier.padding(start = 8.dp, top = 2.dp, bottom = 2.dp).clickable(actionRunCallback<RefreshAction>()),
+        )
+    }
+}
+
+/** 가로 띠 한 칸: 이름(한 줄) + 큰 숫자 */
+@Composable
+private fun StripCell(context: Context, row: WidgetRow, c: WColors, modifier: GlanceModifier) {
+    Column(
+        modifier.fillMaxHeight().padding(horizontal = 4.dp).clickable(actionStartActivity(openIntent(context, row))),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(row.title, style = TextStyle(color = c.sub, fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+        Text(row.big, style = TextStyle(color = if (row.urgent) c.urgent else c.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+    }
+}
+
+/** 하나만 크게: 크기에 맞춰 글자를 키운다 */
+@Composable
+private fun HeroCell(context: Context, row: WidgetRow, c: WColors, plan: WidgetLayout.Plan) {
+    val s = plan.scale
+    Column(GlanceModifier.fillMaxSize().padding(top = 4.dp).clickable(actionStartActivity(openIntent(context, row)))) {
+        Text(row.title, style = TextStyle(color = c.ink, fontSize = (15 * s).sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        Text(row.subtitle, style = TextStyle(color = c.sub, fontSize = (12 * s).sp), maxLines = 1)
+        Spacer(GlanceModifier.defaultWeight())
+        Text(row.big, style = TextStyle(color = if (row.urgent) c.urgent else c.ink, fontSize = (30 * s).sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        Text(row.small, style = TextStyle(color = c.sub, fontSize = (12 * s).sp), maxLines = 1)
+        if (plan.showNext) row.next?.let { Text(it, style = TextStyle(color = c.sub, fontSize = (12 * s).sp), maxLines = 1) }
+    }
+}
+
+/** 목록 한 줄: 남는 높이를 나눠 갖고(가운데 정렬), 공간이 넉넉하면 글자를 키우고 다음 도착을 더한다 */
+@Composable
+private fun ListCell(context: Context, row: WidgetRow, c: WColors, plan: WidgetLayout.Plan, modifier: GlanceModifier) {
+    val s = plan.scale
+    Row(
+        modifier.fillMaxWidth().clickable(actionStartActivity(openIntent(context, row))),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(GlanceModifier.defaultWeight()) {
+            Text(row.title, style = TextStyle(color = c.ink, fontSize = (14 * s).sp, fontWeight = FontWeight.Bold), maxLines = 1)
+            Text(row.subtitle, style = TextStyle(color = c.sub, fontSize = (12 * s).sp), maxLines = 1)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(row.big, style = TextStyle(color = if (row.urgent) c.urgent else c.ink, fontSize = (18 * s).sp, fontWeight = FontWeight.Bold), maxLines = 1)
+            Text(row.small, style = TextStyle(color = c.sub, fontSize = (11 * s).sp), maxLines = 1)
+            if (plan.showNext) row.next?.let { Text(it, style = TextStyle(color = c.sub, fontSize = (11 * s).sp), maxLines = 1) }
         }
     }
 }
@@ -162,34 +241,6 @@ private fun openIntent(context: Context, row: WidgetRow): Intent =
         row.direction?.let { putExtra(MainActivity.EXTRA_DIRECTION, it) }
         row.stopId?.let { putExtra(MainActivity.EXTRA_STOP_ID, it) }
     }
-
-@Composable
-private fun SmallRow(context: Context, row: WidgetRow, c: WColors) {
-    Column(GlanceModifier.fillMaxSize().padding(top = 4.dp).clickable(actionStartActivity(openIntent(context, row)))) {
-        Text(row.title, style = TextStyle(color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-        Text(row.subtitle, style = TextStyle(color = c.sub, fontSize = 12.sp), maxLines = 1)
-        Spacer(GlanceModifier.defaultWeight())
-        Text(row.big, style = TextStyle(color = if (row.urgent) c.urgent else c.ink, fontSize = 30.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-        Text(row.small, style = TextStyle(color = c.sub, fontSize = 12.sp), maxLines = 1)
-    }
-}
-
-@Composable
-private fun MediumRow(context: Context, row: WidgetRow, c: WColors) {
-    Row(
-        GlanceModifier.fillMaxWidth().padding(vertical = 5.dp).clickable(actionStartActivity(openIntent(context, row))),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(GlanceModifier.defaultWeight()) {
-            Text(row.title, style = TextStyle(color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-            Text(row.subtitle, style = TextStyle(color = c.sub, fontSize = 12.sp), maxLines = 1)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(row.big, style = TextStyle(color = if (row.urgent) c.urgent else c.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-            Text(row.small, style = TextStyle(color = c.sub, fontSize = 11.sp), maxLines = 1)
-        }
-    }
-}
 
 /** 위젯 빈 곳을 누르면 이 위젯의 버스 정보를 새로 받아 다시 그린다. */
 class RefreshAction : ActionCallback {

@@ -28,7 +28,11 @@ class FavoriteRepository(private val dao: FavoriteDao) {
                 same.filter { it.id != keep.id }.forEach { dao.delete(it) }
             }
     }
-    suspend fun update(favorite: Favorite) = dao.update(favorite)
+    /** 순서(sortOrder)는 DB 값을 유지한다. 편집 창이 열 때의 옛 순서로 덮어써서 순서가 되돌아가던 문제. */
+    suspend fun update(favorite: Favorite) {
+        val current = dao.getAll().firstOrNull { it.id == favorite.id }
+        dao.update(if (current != null) favorite.copy(sortOrder = current.sortOrder) else favorite)
+    }
     suspend fun remove(favorite: Favorite) = dao.delete(favorite)
 
     /** 이름만 있는 그룹. 예전의 활성 시간대 칸(startMinute/endMinute)은 DB에 남아 있지만 쓰지 않는다. */
@@ -38,13 +42,28 @@ class FavoriteRepository(private val dao: FavoriteDao) {
     suspend fun renameGroup(group: FavGroup, name: String) = dao.updateGroup(group.copy(name = name.trim().take(12)))
 
     /** 즐겨찾기를 다른 그룹으로 옮긴다. null 이면 그룹 없음. */
-    suspend fun setGroup(favorite: Favorite, groupId: Long?) = dao.update(favorite.copy(groupId = groupId))
+    suspend fun setGroup(favorite: Favorite, groupId: Long?) = update(favorite.copy(groupId = groupId))
 
     suspend fun updateGroup(group: FavGroup) = dao.updateGroup(group)
 
     suspend fun removeGroup(group: FavGroup) {
         dao.clearGroup(group.id)
         dao.deleteGroup(group)
+    }
+
+    /**
+     * [favorite] 을 [neighbor] 자리로 옮긴다 (둘의 자리를 바꾼다). 그룹·종류로 걸러 본 목록에서도
+     * 화면에 보이는 바로 위·아래 즐겨찾기와 바뀌어야 해서 이웃을 직접 받는다.
+     */
+    suspend fun swap(favorite: Favorite, neighbor: Favorite) {
+        val list = dao.getAll().toMutableList()
+        val i = list.indexOfFirst { it.id == favorite.id }
+        val j = list.indexOfFirst { it.id == neighbor.id }
+        if (i < 0 || j < 0 || i == j) return
+        val a = list[i]
+        list[i] = list[j]
+        list[j] = a
+        list.forEachIndexed { idx, f -> if (f.sortOrder != idx) dao.update(f.copy(sortOrder = idx)) }
     }
 
     /** 순서 바꾸기: 위로/아래로 한 칸. */

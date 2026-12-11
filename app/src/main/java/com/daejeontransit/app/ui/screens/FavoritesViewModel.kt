@@ -96,6 +96,7 @@ class FavoritesViewModel(private val app: TransitApp) : ViewModel() {
     fun update(favorite: Favorite) = viewModelScope.launch { app.favorites.update(favorite); afterChange() }
     fun remove(favorite: Favorite) = viewModelScope.launch { app.favorites.remove(favorite); afterChange() }
     fun move(favorite: Favorite, delta: Int) = viewModelScope.launch { app.favorites.move(favorite, delta); afterChange() }
+    fun swap(favorite: Favorite, neighbor: Favorite) = viewModelScope.launch { app.favorites.swap(favorite, neighbor); afterChange() }
     fun addGroup(name: String, then: (Long) -> Unit = {}) =
         viewModelScope.launch { then(app.favorites.addGroup(name)); afterChange() }
     fun renameGroup(group: FavGroup, name: String) = viewModelScope.launch { app.favorites.renameGroup(group, name); afterChange() }

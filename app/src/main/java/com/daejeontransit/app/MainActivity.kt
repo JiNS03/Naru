@@ -1,5 +1,7 @@
 package com.daejeontransit.app
 
+import com.daejeontransit.app.ui.screens.OnboardingScreen
+import com.daejeontransit.app.widget.WidgetConfigActivity
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.ExitTransition
@@ -81,6 +83,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 위젯 설정이 같은 작업에 떠 있으면 닫고 앱 화면을 보여 준다.
+        WidgetConfigActivity.closeOpen()
         enableEdgeToEdge()
         pendingDeepLink = intent
         setContent {
@@ -102,6 +106,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        WidgetConfigActivity.closeOpen()
         pendingDeepLink = intent
     }
 
@@ -145,8 +150,15 @@ private fun AppRoot(deepLink: Intent?, onDeepLinkHandled: () -> Unit) {
     val context = LocalContext.current
     // 설정에서 고른 시작 화면. 읽기 전에는 아무것도 그리지 않는다 (아주 짧음).
     val startTab by produceState<StartTab?>(null) { value = context.transitApp.settings.startTabNow() }
+    // 처음 연 사람에게는 소개부터 (설정 탭 '사용 방법 다시 보기'로 다시 켤 수 있다)
+    val onboarded by context.transitApp.settings.onboardingDone.collectAsState(initial = null)
+    val scope = rememberCoroutineScope()
     val start = startTab ?: return
-    AppContent(start.route, deepLink, onDeepLinkHandled)
+    when (onboarded) {
+        null -> return
+        false -> OnboardingScreen(onFinish = { scope.launch { context.transitApp.settings.setOnboardingDone(true) } })
+        true -> AppContent(start.route, deepLink, onDeepLinkHandled)
+    }
 }
 
 @Composable

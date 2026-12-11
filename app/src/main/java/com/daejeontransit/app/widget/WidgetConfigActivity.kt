@@ -1,5 +1,7 @@
 package com.daejeontransit.app.widget
 
+import android.os.Build
+import android.app.ActivityManager
 import kotlinx.coroutines.flow.first
 import com.daejeontransit.app.data.fav.FavGroup
 import kotlin.math.roundToInt
@@ -78,6 +80,34 @@ import kotlinx.coroutines.launch
  * 위젯마다 무엇을 띄울지 따로 저장한다.
  */
 class WidgetConfigActivity : ComponentActivity() {
+    companion object {
+        /** 앱 설정 탭에서 열었는지 (닫을 때 앱으로 돌아갈지, 홈으로 돌아갈지) */
+        const val EXTRA_FROM_APP = "from_app"
+
+        /** 지금 떠 있는 설정 화면. 나루 앱을 열거나 설정을 다시 열면 이전 것을 닫는다. */
+        private var current: java.lang.ref.WeakReference<WidgetConfigActivity>? = null
+
+        /** 떠 있는 위젯 설정 화면을 닫는다 (나루 앱 화면이 열릴 때) */
+        fun closeOpen() {
+            current?.get()?.takeIf { !it.isFinishing }?.finish()
+            current = null
+        }
+    }
+
+    private val fromApp: Boolean get() = intent?.getBooleanExtra(EXTRA_FROM_APP, false) == true
+
+    /** 닫기: 홈 화면에서 열었으면 앱을 뒤로 보내 홈으로, 앱에서 열었으면 앱으로 */
+    private fun close() {
+        when {
+            fromApp -> finish()
+            isTaskRoot -> finishAndRemoveTask()
+            else -> {
+                moveTaskToBack(true)
+                finish()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val widgetId = intent?.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
@@ -90,6 +120,14 @@ class WidgetConfigActivity : ComponentActivity() {
             finish()
             return
         }
+        removeOtherConfigTasks()
+        // 설정 화면은 하나만: 이미 떠 있던 것은 닫는다.
+        current?.get()?.takeIf { it !== this && !it.isFinishing }?.finish()
+        current = java.lang.ref.WeakReference(this)
+        // 홈 화면에서 연 설정은 뒤로 가기 때 앱 화면이 아니라 홈으로 돌아간다.
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = close()
+        })
         enableEdgeToEdge()
         // 화면을 그리기 전에 지금 설정·즐겨찾기·테마를 한 번에 읽는다.
         // 예전에는 빈 화면을 먼저 그리고 설정을 불러와 바뀌면서 들어갈 때 화면이 덜컥거렸다.
@@ -117,11 +155,35 @@ class WidgetConfigActivity : ComponentActivity() {
             TransitTheme(dark = dark) {
                 // 글자 기본색을 테마에 맞춘다 (없으면 어두운 모드에서 제목이 검게 나온다).
                 Surface(color = TransitColors.Background, contentColor = TransitColors.Ink) {
-                    WidgetConfigScreen(initial, favorites, groups, onDone = { save(widgetId, it) })
+                    WidgetConfigScreen(initial, favorites, groups, widgetCapacity(widgetId), onDone = { save(widgetId, it) })
                 }
             }
         }
     }
+
+    /**
+     * 위젯 설정을 여러 번 열면 최근 앱 목록에 설정 화면이 쌓였다 (빈 taskAffinity 는 매번 새 작업).
+     * 이 앱의 다른 위젯 설정 작업을 지워 하나만 남긴다. 자기 앱의 작업만 다룰 수 있다(appTasks).
+     */
+    private fun removeOtherConfigTasks() {
+        runCatching {
+            val am = getSystemService(ActivityManager::class.java)
+            am.appTasks.forEach { t ->
+                val info = runCatching { t.taskInfo }.getOrNull() ?: return@forEach
+                @Suppress("DEPRECATION")
+                val id = if (Build.VERSION.SDK_INT >= 29) info.taskId else info.persistentId
+                if (id != taskId && info.baseActivity?.className == WidgetConfigActivity::class.java.name) t.finishAndRemoveTask()
+            }
+        }
+    }
+
+    /** 지금 위젯 크기에서 자동으로 보이는 최대 개수 (세로 화면 기준: 최소 폭 x 최대 높이). 모르면 null */
+    private fun widgetCapacity(widgetId: Int): Int? = runCatching {
+        val o = AppWidgetManager.getInstance(this).getAppWidgetOptions(widgetId)
+        val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+        if (w <= 0 || h <= 0) null else WidgetLayout.capacity(w.toFloat(), h.toFloat())
+    }.getOrNull()
 
     private fun save(widgetId: Int, config: WidgetConfig) {
         lifecycleScope.launch {
@@ -135,13 +197,20 @@ class WidgetConfigActivity : ComponentActivity() {
             // 화면은 바로 닫고, 위젯은 앱 범위에서 다시 그린다 (버스 정보를 받는 동안 기다리지 않게).
             val app = applicationContext
             WidgetUpdater.background.launch { TransitWidget().update(app, glanceId) }
-            finish()
+            // 따로 연 설정 작업이면 최근 앱 목록에서도 지운다. 앱 안(설정 탭)에서 열었으면 앱으로 돌아간다.
+            close()
         }
     }
 }
 
 @Composable
-private fun WidgetConfigScreen(initial: WidgetConfig, initialFavorites: List<Favorite>, initialGroups: List<FavGroup>, onDone: (WidgetConfig) -> Unit) {
+private fun WidgetConfigScreen(
+    initial: WidgetConfig,
+    initialFavorites: List<Favorite>,
+    initialGroups: List<FavGroup>,
+    sizeCapacity: Int?,
+    onDone: (WidgetConfig) -> Unit,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val app = context.transitApp
     val favorites by app.favorites.favorites.collectAsState(initial = initialFavorites)
@@ -149,19 +218,21 @@ private fun WidgetConfigScreen(initial: WidgetConfig, initialFavorites: List<Fav
     val loaded = true
     var source by remember { mutableStateOf(initial.source) }
     var groupId by remember { mutableStateOf(initial.groupId) }
-    var picked by remember { mutableStateOf(initial.picked) }
+    // 지운 즐겨찾기는 고른 목록에서 뺀다 (번호와 개수가 어긋나지 않게)
+    var picked by remember { mutableStateOf(initial.picked.filter { id -> initialFavorites.any { it.id == id } }) }
     var kind by remember { mutableStateOf(initial.kind) }
     var title by remember { mutableStateOf(initial.title) }
     var showTime by remember { mutableStateOf(initial.showTime) }
     var bgOpacity by remember { mutableStateOf(initial.bgOpacity) }
     var textTone by remember { mutableStateOf(initial.textTone) }
+    var maxItems by remember { mutableStateOf(initial.maxItems) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(groups, source) {
         if (source == WidgetSource.GROUP && groupId == null) groupId = groups.firstOrNull()?.id
     }
 
-    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, bgOpacity, textTone)
+    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, bgOpacity, textTone, maxItems)
     val preview = config.select(favorites)
     val canSave = loaded && when (source) {
         WidgetSource.GROUP -> groupId != null
@@ -269,8 +340,26 @@ private fun WidgetConfigScreen(initial: WidgetConfig, initialFavorites: List<Fav
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
+            item { Label("최대 개수") }
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 1, 2, 3, 4, 6).forEach { n ->
+                        FilterChip(selected = maxItems == n, onClick = { maxItems = n }, label = { Text(if (n == 0) "자동" else "${n}개") })
+                    }
+                }
+                Text(
+                    (sizeCapacity?.let { "지금 위젯 크기에는 최대 ${it}개가 들어가요. " } ?: "") +
+                        "자동이면 크기에 맞춰 보여 주고, 고른 것이 적으면 글자를 키워 크게 보여 줘요. " +
+                        "위젯 크기를 바꾸면 그에 맞게 다시 배치돼요.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
             item { Label("미리보기") }
-            item { WidgetPreview(config.header(groups), preview.take(3).map { it.title }, bgOpacity, textTone, showTime) }
+            item {
+                val shown = (sizeCapacity ?: 3).let { cap -> if (maxItems > 0) minOf(cap, maxItems) else cap }
+                WidgetPreview(config.header(groups), preview.take(shown.coerceAtMost(4)).map { it.title }, bgOpacity, textTone, showTime)
+            }
             item {
                 Text(
                     if (preview.isEmpty()) "지금 설정으로는 보여 줄 즐겨찾기가 없어요."

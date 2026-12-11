@@ -44,6 +44,14 @@ class Settings(private val context: Context) {
     private val locAtKey = longPreferencesKey("last_location_at")
     private val recentKey = stringPreferencesKey("recent_searches")
     private val tabOrderKey = stringPreferencesKey("tab_order")
+    private val onboardingKey = booleanPreferencesKey("onboarding_done")
+
+    /** 처음 소개(튜토리얼)를 봤는지 */
+    val onboardingDone: Flow<Boolean> = context.dataStore.data.map { it[onboardingKey] ?: false }
+
+    suspend fun setOnboardingDone(done: Boolean) {
+        context.dataStore.edit { it[onboardingKey] = done }
+    }
     private val defaultStationKey = stringPreferencesKey("subway_default_station")
     private val lastStationKey = stringPreferencesKey("subway_last_station")
 

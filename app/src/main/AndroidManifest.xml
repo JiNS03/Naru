@@ -24,6 +24,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -32,12 +33,14 @@
         </activity>
 
         <!-- 위젯 설정 화면. 홈 화면 런처가 열어야 해서 exported=true, 받은 위젯 번호가 이 앱 위젯인지 안에서 확인한다.
-             앱 본체와 다른 작업으로 연다(taskAffinity 빈 값). 그래서 설정을 열어 둔 채 나루 아이콘을 눌러도 앱 화면이 나온다.
-             최근 앱 목록에는 따로 남는다 (예전에 목록에서 빼고 noHistory 로 두었더니, 최근 앱 키를 누르면 설정이 바로 닫혔다). -->
+             앱과 같은 작업으로 열어 최근 앱 목록에는 '나루' 하나만 보인다.
+             나루 아이콘을 누르면 MainActivity(singleTask)가 위의 설정 화면을 닫고 앱 화면을 보여 준다.
+             홈 화면에서 연 설정은 적용·뒤로 가기 때 홈으로 돌아가고(앱을 뒤로 보냄), 앱 설정 탭에서 연 설정은 앱으로 돌아간다.
+             설정만 떠 있다가 적용하면 목록에서도 빠진다(autoRemoveFromRecents). -->
         <activity
             android:name=".widget.WidgetConfigActivity"
             android:exported="true"
-            android:taskAffinity=""
+            android:autoRemoveFromRecents="true"
             android:label="@string/widget_label"
             android:theme="@style/Theme.DaejeonTransit">
             <intent-filter>

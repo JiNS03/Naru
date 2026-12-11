@@ -1,5 +1,11 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.data.fav.SubwayFavorites
+import com.daejeontransit.app.data.fav.BusFavorites
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.Box
 import com.daejeontransit.app.data.fav.FavGroup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.filled.Settings
@@ -212,7 +218,16 @@ fun FavoritesScreen(
                 }
             }
         }
-        items(visible, key = { it.id }) { fav ->
+        if (editMode && visible.size > 1) {
+            item(key = "reorder-hint") {
+                Text(
+                    "화살표로 순서를 바꿔요. 카드를 누르면 이름·도보 시간·알림을 고쳐요.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TransitColors.Primary,
+                )
+            }
+        }
+        itemsIndexed(visible, key = { _, f -> f.id }) { index, fav ->
             val onClick: () -> Unit = {
                 if (editMode) editing = fav
                 else when (fav.type) {
@@ -221,9 +236,24 @@ fun FavoritesScreen(
                 }
             }
             val onLong: () -> Unit = { quick = fav }
-            when (fav.type) {
-                FavoriteType.SUBWAY -> SubwayFavoriteCard(fav, subway[fav.id].orEmpty(), now, editMode, onClick, onLong)
-                FavoriteType.BUS_STOP -> BusFavoriteCard(fav, bus[fav.placeKey], editMode, onClick, onLong)
+            Row(Modifier.animateItem(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    when (fav.type) {
+                        FavoriteType.SUBWAY -> SubwayFavoriteCard(fav, subway[fav.id].orEmpty(), now, editMode, onClick, onLong)
+                        FavoriteType.BUS_STOP -> BusFavoriteCard(fav, bus[fav.placeKey], editMode, onClick, onLong)
+                    }
+                }
+                if (editMode) {
+                    // 화면에 보이는 바로 위·아래와 자리를 바꾼다. 움직이는 모습이 애니메이션으로 보인다.
+                    Column(Modifier.padding(start = 4.dp)) {
+                        IconButton(onClick = { vm.swap(fav, visible[index - 1]) }, enabled = index > 0) {
+                            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "${fav.title} 위로")
+                        }
+                        IconButton(onClick = { vm.swap(fav, visible[index + 1]) }, enabled = index < visible.lastIndex) {
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "${fav.title} 아래로")
+                        }
+                    }
+                }
             }
         }
     }
@@ -236,7 +266,7 @@ fun FavoritesScreen(
             onDismiss = { editing = null },
             onSave = { if (it.lastTrainAlert) requestNotifications(); vm.update(it); editing = null },
             onDelete = { vm.remove(it); editing = null },
-            onMove = { delta -> vm.move(fav, delta) },
+            onMove = {},
         )
     }
     quick?.let { fav ->
@@ -300,19 +330,28 @@ private fun SubwayFavoriteCard(fav: Favorite, departures: List<Departure>, now: 
     TransitCard(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "그룹 옮기기") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             KindBadge(BadgeKind.LINE1)
-            Text(fav.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            // 역 이름은 크게, 방향은 옆에 작은 표시로 (너무 작지 않게 13sp 굵게)
+            val (name, directionTag) = SubwayFavorites.labels(fav)
+            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text(
+                directionTag,
+                color = TransitColors.Line1,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(TransitColors.Line1Soft).padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+            Spacer(Modifier.weight(1f))
             when {
                 editMode -> Text("편집", color = TransitColors.Primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 minsToLast != null && minsToLast in 0..60 ->
                     Text("막차 ${minsToLast}분 전", color = TransitColors.Urgent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        // 제목을 바꾸지 않았으면 제목에 역·방향이 이미 있으니 아래 줄에서는 빼고, 바꿨으면 한 번만 보여 준다.
-        // 제목에 역 이름과 방향이 모두 있을 때만 아래 줄에서 뺀다 ("갈마역"처럼 바꾼 제목이면 방향을 보여 줘야 한다).
-        val renamed = !(fav.title.contains(fav.placeKey) && fav.title.contains(direction.shortLabel))
+        // 역·방향은 위 제목줄에 있으니 아래 줄에는 시각만 쓴다.
         if (upcoming.isEmpty()) {
             Text(
-                (if (renamed) "${fav.placeKey}역 ${direction.shortLabel} · " else "") + "오늘 운행이 끝났어요",
+                "오늘 운행이 끝났어요",
                 style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk,
             )
         } else {
@@ -322,7 +361,7 @@ private fun SubwayFavoriteCard(fav: Favorite, departures: List<Departure>, now: 
                 "도보 ${fav.walkMinutes}분 · " + leaveLabel(TimetableEngine.minutesUntilLeave(it, now, fav.walkMinutes), it.clock)
             }
             ArrivalRow(
-                title = if (renamed) "${fav.placeKey}역 ${direction.shortLabel} · ${first.clock}" else "${first.clock} 출발",
+                title = "${first.clock} 출발",
                 subtitle = if (fav.walkMinutes > 0) leave else upcoming.getOrNull(1)?.let { "다음 열차 ${it.clock}" },
                 big = minutesLabel(mins),
                 small = upcoming.getOrNull(1)?.let { "다음 ${TimetableEngine.minutesUntil(it, now)}분" },
@@ -346,7 +385,16 @@ private fun BusFavoriteCard(fav: Favorite, state: BusState?, editMode: Boolean, 
     TransitCard(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "그룹 옮기기") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             KindBadge(if (routes.isEmpty()) BadgeKind.STOP else BadgeKind.ROUTE)
-            Text(fav.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            val (routeLabel, stopLabel) = BusFavorites.labels(fav, null)
+            if (routes.size == 1 && routeLabel != null) {
+                // 노선 즐겨찾기: "608" 크게, 정류장 이름은 아래
+                Column(Modifier.weight(1f)) {
+                    Text(routeLabel, style = MaterialTheme.typography.titleLarge, color = TransitColors.Primary, fontWeight = FontWeight.Bold)
+                    Text(stopLabel, style = MaterialTheme.typography.bodySmall)
+                }
+            } else {
+                Text(fav.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            }
             Text(
                 if (editMode) "편집" else if (state?.loading == true) "갱신 중" else "실시간",
                 color = if (editMode) TransitColors.Primary else TransitColors.SubInk,
