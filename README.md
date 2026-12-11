@@ -48,6 +48,21 @@
 
 ## 화면 둘러보기
 
+### ⭐ 즐겨찾기와 홈 화면 위젯
+
+<table>
+<tr>
+<td width="33%"><img src="docs/images/app-favorites.png" alt="즐겨찾기: 그룹, 정류장·버스·지하철 카드" /></td>
+<td width="33%"><img src="docs/images/app-favorites-edit.png" alt="즐겨찾기 편집: 화살표로 순서 바꾸기" /></td>
+<td width="33%"><img src="docs/images/app-widget.png" alt="홈 화면 위젯" /><br /><br /><img src="docs/images/app-widget-look.png" alt="위젯 설정: 배경 진하기, 글자색, 최대 개수, 미리보기" /></td>
+</tr>
+<tr>
+<td><b>즐겨찾기</b><br />정류장은 오는 버스 3대, 버스 한 대만 고르면 번호를 크게. 그룹으로 나눠 보고, 카드를 길게 누르면 그룹·막차 알림을 바꿔요.</td>
+<td><b>순서 바꾸기</b><br />'편집'을 누르면 카드 옆 화살표로 바로 옮겨요. 움직이는 게 그대로 보여요.</td>
+<td><b>홈 화면 위젯</b><br />위젯마다 띄울 것(순서대로·그룹·직접 고르기)과 배경 진하기·글자색·최대 개수를 정하고, 미리보기로 확인해요.</td>
+</tr>
+</table>
+
 ### 🧭 길찾기 — 출발과 도착만 고르면
 
 <table>
@@ -78,18 +93,18 @@
 </tr>
 </table>
 
-### 🚇 지하철과 검색
+### 🚇 지하철 · 검색 · 위젯 설정
 
 <table>
 <tr>
 <td width="33%"><img src="docs/images/app-subway.png" alt="지하철 1호선 시청역" /></td>
 <td width="33%"><img src="docs/images/app-search.png" alt="검색: 201" /></td>
-<td width="33%"><img src="docs/images/screen-widget.png" alt="홈 화면 위젯 (소개 화면)" /></td>
+<td width="33%"><img src="docs/images/app-widget-settings.png" alt="위젯 설정: 보여 줄 것 고르기" /></td>
 </tr>
 <tr>
 <td><b>1호선 시간표</b><br />양방향 다음 열차와 남은 열차 목록, 첫차·막차. 시간표라 인터넷이 없어도 돼요.</td>
 <td><b>검색</b><br />역·정류장 이름, 정류장 번호(5자리), 버스 번호. 검색은 휴대폰 안에서 해요.</td>
-<td><b>홈 화면 위젯</b><br />크기에 맞춰 알아서 배치돼요. (소개 화면 그림)</td>
+<td><b>위젯 설정</b><br />홈 화면에서 위젯을 길게 누르거나 앱 설정 탭에서 열어요. 그룹 하나만 띄울 수도 있어요.</td>
 </tr>
 </table>
 
