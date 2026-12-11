@@ -53,7 +53,7 @@ export default {
       try {
         body = await fetchBusPositions(env, routeId);
       } catch (e) {
-        return json({ error: "upstream_failed", detail: String(e.message || e).slice(0, 200) }, 502);
+        return json({ error: "upstream_failed" }, 502); // 원본 오류 문구는 내부 정보라 앱에 넘기지 않는다
       }
       const res = json(body, 200, { "Cache-Control": `public, max-age=${BUS_CACHE_SECONDS}` });
       ctx.waitUntil(cache.put(cacheKey, res.clone()));
@@ -74,7 +74,7 @@ export default {
       // 도착 예정 버스가 없으면 응답에 정류장 이름이 없어서 정류소정보로 채운다.
       if (!body.stopName) body.stopName = await cachedStopName(env, stopId, cache, ctx);
     } catch (e) {
-      return json({ error: "upstream_failed", detail: String(e.message || e).slice(0, 200) }, 502);
+      return json({ error: "upstream_failed" }, 502); // 원본 오류 문구는 내부 정보라 앱에 넘기지 않는다
     }
     const res = json(body, 200, { "Cache-Control": `public, max-age=${CACHE_SECONDS}` });
     ctx.waitUntil(cache.put(cacheKey, res.clone()));
@@ -293,6 +293,9 @@ function json(body, status = 200, headers = {}) {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      // 오류 응답은 캐시하지 않는다 (성공 응답은 아래에서 짧은 캐시로 덮어쓴다).
+      "Cache-Control": status === 200 ? "no-cache" : "no-store",
       ...headers,
     },
   });

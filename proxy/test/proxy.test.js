@@ -126,3 +126,20 @@ test("인증키는 앞뒤 공백을 지우고, Encoding 키를 넣어도 두 번
     upstreamUrl({ SERVICE_KEY: "a+b/c==" }, "arrive", "43210"),
   );
 });
+
+test("원본이 실패해도 앱에는 오류 코드만 주고, 내부 문구는 넘기지 않는다", async () => {
+  const { default: worker } = await import("../src/index.js");
+  globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("secret-ish upstream body", { status: 500 });
+  try {
+    const env = { APP_TOKEN: "t", SERVICE_KEY: "k" };
+    const req = new Request("https://x.test/arrivals?stopId=12345", { headers: { "X-App-Token": "t", "CF-Connecting-IP": "9.9.9.9" } });
+    const res = await worker.fetch(req, env, { waitUntil() {} });
+    assert.equal(res.status, 502);
+    assert.deepEqual(await res.json(), { error: "upstream_failed" });
+    assert.equal(res.headers.get("Cache-Control"), "no-store");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

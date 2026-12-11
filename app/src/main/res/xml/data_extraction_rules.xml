@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 안드로이드 12 이상: 클라우드 백업과 기기 간 이전 모두에서 앱 데이터(즐겨찾기, 마지막 위치, 검색 기록)를 빼낸다.
+     allowBackup=false 만으로는 기기 간 이전(D2D)이 막히지 않을 수 있다. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </device-transfer>
+</data-extraction-rules>

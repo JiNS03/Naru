@@ -51,12 +51,16 @@ data class BusRoute(
     val displayName: String get() = if (type == "급행" || type == "첨단") "$type$no" else no
 }
 
-/** 기점 출발 요약 시간표 하나 ("05:45" ~ "22:30", 8분 간격). */
+/** 요일 하나의 운행 요약 ("05:45" ~ "22:30", 8분 간격). 첫차·막차는 공식 값, 사이 시각은 간격으로 추정한다. */
 @Serializable
 data class DaySchedule(
+    /** 기점 첫차·막차 */
     val first: String,
     val last: String,
     val interval: Int,
+    /** 회차지(반환점) 첫차·막차. 원본에 없으면 null */
+    val turnFirst: String? = null,
+    val turnLast: String? = null,
 )
 
 @Serializable
@@ -105,6 +109,25 @@ object BusNetworkMath {
             ?: return "대기 중" to "차고지 대기 · 오늘 운행 시간이 끝났어요"
         val m = ((next % (24 * 60)) + 24 * 60) % (24 * 60)
         return "%02d:%02d 출발".format(m / 60, m % 60) to "차고지 대기 · 배차 간격 기준 예상"
+    }
+
+    /**
+     * 첫차부터 배차 간격마다, 막차까지 출발 시각(하루 분). 막차는 간격에 딱 맞지 않아도 넣는다.
+     * 막차가 첫차보다 이르면 자정을 넘긴 것으로 보고 24*60 을 더한다. 형식이 틀리면 빈 목록.
+     */
+    fun departureTimes(first: String, last: String, interval: Int): List<Int> {
+        val f = clockToMinute(first) ?: return emptyList()
+        var l = clockToMinute(last) ?: return emptyList()
+        if (interval <= 0) return listOf(f)
+        if (l < f) l += 24 * 60
+        val out = generateSequence(f) { it + interval }.takeWhile { it <= l }.toMutableList()
+        if (out.last() != l) out += l
+        return out
+    }
+
+    fun minuteToClock(minute: Int): String {
+        val m = ((minute % (24 * 60)) + 24 * 60) % (24 * 60)
+        return "%02d:%02d".format(m / 60, m % 60)
     }
 
     fun clockToMinute(clock: String): Int? {

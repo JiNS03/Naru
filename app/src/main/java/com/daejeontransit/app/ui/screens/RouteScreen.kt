@@ -1,5 +1,10 @@
 package com.daejeontransit.app.ui.screens
 
+import java.time.LocalDateTime
+import com.daejeontransit.app.data.subway.DayType
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.background
@@ -80,6 +85,9 @@ fun RouteScreen(routeId: String, fromStop: String?, onBack: () -> Unit, onOpenSt
     val favorites by app.favorites.favorites.collectAsState(initial = emptyList())
     val favKeys = favorites.filter { it.type == FavoriteType.BUS_STOP }.map { it.placeKey }.toSet()
     val scope = rememberCoroutineScope()
+    var showTimetable by remember { mutableStateOf(false) }
+    var today by remember { mutableStateOf(DayType.WEEKDAY) }
+    LaunchedEffect(Unit) { today = app.timetables.dayTypeFor(LocalDateTime.now()) }
 
     LaunchedEffect(routeId) {
         route = app.busNetwork.route(routeId)
@@ -133,6 +141,16 @@ fun RouteScreen(routeId: String, fromStop: String?, onBack: () -> Unit, onOpenSt
                         if (r.first != null && r.last != null) "첫차 ${r.first} · 막차 ${r.last}" else null,
                     ).joinToString(" · ")
                     if (times.isNotEmpty()) Text(times, color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
+                    if (r.schedule.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { showTimetable = true },
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),
+                            modifier = Modifier.padding(top = 6.dp),
+                        ) {
+                            Icon(Icons.Filled.Schedule, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text("  운행 시간표", color = Color.White)
+                        }
+                    }
                 }
             }
         }
@@ -187,6 +205,10 @@ fun RouteScreen(routeId: String, fromStop: String?, onBack: () -> Unit, onOpenSt
                 }
             }
         }
+    }
+    if (showTimetable) route?.let { rt ->
+        val now = LocalDateTime.now()
+        BusTimetableSheet(rt, today, now.hour * 60 + now.minute, onDismiss = { showTimetable = false })
     }
 }
 

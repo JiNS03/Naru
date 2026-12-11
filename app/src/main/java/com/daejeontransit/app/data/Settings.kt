@@ -122,18 +122,35 @@ class Settings(private val context: Context) {
         context.dataStore.edit { it[favKindKey] = kind.name }
     }
 
+    /**
+     * 마지막 위치. 다음에 화면을 열 때 지도를 먼저 띄우는 데만 쓴다.
+     * 약 100m 단위로 줄여 저장하고, 하루가 지나면 버린다 (휴대폰 안에만 있고 백업·이전에서도 빠진다).
+     */
     suspend fun lastLocation(): SavedLocation? {
         val p = context.dataStore.data.first()
         val lat = p[latKey] ?: return null
         val lng = p[lngKey] ?: return null
-        return SavedLocation(lat, lng, p[locAtKey] ?: 0L)
+        val at = p[locAtKey] ?: 0L
+        if (System.currentTimeMillis() - at > LOCATION_MAX_AGE_MS) {
+            clearLocation()
+            return null
+        }
+        return SavedLocation(lat, lng, at)
     }
 
     suspend fun saveLocation(lat: Double, lng: Double) {
         context.dataStore.edit {
-            it[latKey] = lat
-            it[lngKey] = lng
+            it[latKey] = coarse(lat)
+            it[lngKey] = coarse(lng)
             it[locAtKey] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun clearLocation() {
+        context.dataStore.edit {
+            it.remove(latKey)
+            it.remove(lngKey)
+            it.remove(locAtKey)
         }
     }
 
@@ -163,6 +180,11 @@ class Settings(private val context: Context) {
     }
 
     companion object {
+        /** 저장한 마지막 위치를 이만큼만 둔다 (24시간) */
+        const val LOCATION_MAX_AGE_MS = 24 * 60 * 60 * 1000L
+
+        /** 소수점 셋째 자리(위도 약 110m)로 줄인다 */
+        fun coarse(v: Double): Double = Math.round(v * 1000.0) / 1000.0
         const val DEFAULT_LEAD = 30
         const val DEFAULT_RADIUS = 300
         const val MIN_RADIUS = 100
