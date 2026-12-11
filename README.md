@@ -115,3 +115,5 @@ cd proxy && npm test                            # 프록시 테스트
 - 대전교통공사 도시철도 1호선 시간표
 - 대전광역시 버스정보시스템 (공공데이터포털)
 - 보행로·역 위치 © [OpenStreetMap](https://www.openstreetmap.org/copyright) 기여자 (ODbL)
+
+파일별 출처와 이용 조건은 [데이터 출처와 라이선스](docs/DATA_LICENSE.md)에 있어요. OpenStreetMap 에서 만든 길찾기 데이터는 ODbL 1.0 을 따라요.
