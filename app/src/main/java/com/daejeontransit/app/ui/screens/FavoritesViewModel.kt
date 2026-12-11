@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.data.bus.busErrorText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.daejeontransit.app.TransitApp
@@ -79,7 +80,7 @@ class FavoritesViewModel(private val app: TransitApp) : ViewModel() {
                 val result = app.bus.arrivals(id, force)
                 _bus.value = _bus.value + (id to BusState(
                     data = result.getOrNull() ?: _bus.value[id]?.data,
-                    error = result.exceptionOrNull()?.let { it.message ?: "연결할 수 없어요" },
+                    error = result.exceptionOrNull()?.let { busErrorText(it) },
                     loading = false,
                 ))
             }

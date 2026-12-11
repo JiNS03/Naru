@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.data.bus.busErrorText
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.daejeontransit.app.data.bus.sortedForDisplay
@@ -70,7 +71,7 @@ fun StopScreen(stopId: String, onBack: () -> Unit, onOpenRoute: (routeId: String
     suspend fun load(force: Boolean) {
         loading = true
         val r = app.bus.arrivals(stopId, force)
-        r.onSuccess { data = it; error = null }.onFailure { error = it.message ?: "연결할 수 없어요" }
+        r.onSuccess { data = it; error = null }.onFailure { error = busErrorText(it) }
         loading = false
     }
     LaunchedEffect(stopId) {

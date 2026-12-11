@@ -20,11 +20,11 @@
 <br />
 
 <div align="center">
-<img src="docs/images/screen-welcome.png" width="19%" alt="소개: 대전 지하철·버스를 한눈에" />
-<img src="docs/images/screen-favorites.png" width="19%" alt="즐겨찾기" />
-<img src="docs/images/screen-widget.png" width="19%" alt="홈 화면 위젯" />
-<img src="docs/images/screen-directions.png" width="19%" alt="길찾기" />
-<img src="docs/images/screen-timetable.png" width="19%" alt="버스 운행 시간표" />
+<img src="docs/images/app-directions.png" width="24%" alt="길찾기: 대전역에서 갤러리아타임월드까지, 지도에 실제 경로" />
+<img src="docs/images/app-stop.png" width="24%" alt="정류장 실시간 도착: 대전역" />
+<img src="docs/images/app-subway.png" width="24%" alt="지하철 1호선: 시청역 양방향 다음 열차" />
+<img src="docs/images/app-timetable.png" width="24%" alt="버스 운행 시간표: 116번" />
+<br /><sub>실제 앱 화면 (대전역 → 갤러리아타임월드 길찾기, 대전역 정류장, 시청역, 116번 시간표)</sub>
 </div>
 
 <br />
@@ -40,11 +40,69 @@
 | :---: | --- | --- |
 | ⭐ | **즐겨찾기** | 역·정류장·버스 하나를 별표로 저장해요. 지하철은 시간표로 매초, 버스는 실시간으로 남은 시간이 줄어요. 길게 누르면 그룹·막차 알림, '편집'에서 순서를 바꿔요. |
 | 🏠 | **홈 화면 위젯** | 띄울 것을 위젯마다 골라요(순서대로·그룹·직접 고르기). 1줄 띠부터 큰 위젯까지 크기에 맞춰 배치하고, 배경 진하기와 글자색도 정해요. |
-| 🧭 | **길찾기** | 휴대폰 안에서 경로를 계산해요(RAPTOR). 걷기·버스·지하철을 실제 도로 위에 그리고, 버스만·지하철만도 골라요. 운행이 끝난 시간엔 첫차를 알려 줘요. |
+| 🧭 | **길찾기** | 휴대폰 안에서 경로를 계산해요(RAPTOR). 가장 빠른 경로와 5분 안에 도착하는 다른 경로를 함께 보여 주고, 걷기·버스·지하철을 실제 도로 위에 그려요. |
 | 🚇 | **지하철 1호선** | 대전교통공사 시간표로 양방향 다음 열차, 첫차·막차를 보여 줘요. 노선도 모양으로 역을 고르고 기본 역을 정해요. |
 | 🚌 | **버스** | 정류장 실시간 도착, 노선 위 버스 위치, 운행 시간표(평일·토·일)를 봐요. 차고지에서 실제로 떠난 시각을 휴대폰에 모아 출발 예정 시각을 고쳐요. |
 | 📍 | **내 주변** | 가까운 정류장을 지도와 함께 보여 줘요. 반경은 직접 정해요. |
 | 🔔 | **막차 알림** | 걸어가는 시간까지 계산해서 막차 몇 분 전에 알려 줘요. |
+
+## 화면 둘러보기
+
+### 🧭 길찾기 — 출발과 도착만 고르면
+
+<table>
+<tr>
+<td width="33%"><img src="docs/images/app-directions-list.png" alt="경로 목록: 가장 빠름, +1분, +4분" /></td>
+<td width="33%"><img src="docs/images/app-trip-map.png" alt="경로 상세: 지도" /></td>
+<td width="33%"><img src="docs/images/app-trip-steps.png" alt="경로 상세: 단계별 안내와 실시간 정보" /></td>
+</tr>
+<tr>
+<td><b>여러 경로를 한눈에</b><br />가장 빠른 경로와 5분 안에 도착하는 다른 경로. 구간 막대로 걷기·버스·지하철 비율을 보여 줘요.</td>
+<td><b>실제 도로 위 경로</b><br />버스는 실제 주행 경로, 걷기는 보행로. 지도는 크게 볼 수 있어요.</td>
+<td><b>단계별 안내</b><br />타는 곳·내리는 곳·기다리는 시간, 첫 버스는 실시간 정보까지. 운행이 끝났으면 첫차를 알려 줘요.</td>
+</tr>
+</table>
+
+### 🚌 버스 — 실시간 도착부터 시간표까지
+
+<table>
+<tr>
+<td width="33%"><img src="docs/images/app-stop.png" alt="정류장 실시간 도착" /></td>
+<td width="33%"><img src="docs/images/app-route.png" alt="노선 상세: 버스 위치" /></td>
+<td width="33%"><img src="docs/images/app-timetable.png" alt="운행 시간표" /></td>
+</tr>
+<tr>
+<td><b>정류장 실시간</b><br />3분 안은 초 단위로, 매초 줄어요. ☆로 정류장이나 버스 한 대만 즐겨찾기해요.</td>
+<td><b>노선 위 버스 위치</b><br />지금 몇 대가 어디쯤 오는지. 30초마다 새로 받아요.</td>
+<td><b>운행 시간표</b><br />기점·회차지 출발, 다음 출발 강조. 첫차·막차는 공식 시각이고 사이 시각은 예상이라고 밝혀요.</td>
+</tr>
+</table>
+
+### 🚇 지하철과 검색
+
+<table>
+<tr>
+<td width="33%"><img src="docs/images/app-subway.png" alt="지하철 1호선 시청역" /></td>
+<td width="33%"><img src="docs/images/app-search.png" alt="검색: 201" /></td>
+<td width="33%"><img src="docs/images/screen-widget.png" alt="홈 화면 위젯 (소개 화면)" /></td>
+</tr>
+<tr>
+<td><b>1호선 시간표</b><br />양방향 다음 열차와 남은 열차 목록, 첫차·막차. 시간표라 인터넷이 없어도 돼요.</td>
+<td><b>검색</b><br />역·정류장 이름, 정류장 번호(5자리), 버스 번호. 검색은 휴대폰 안에서 해요.</td>
+<td><b>홈 화면 위젯</b><br />크기에 맞춰 알아서 배치돼요. (소개 화면 그림)</td>
+</tr>
+</table>
+
+### ✨ 처음 열면
+
+<div align="center">
+<img src="docs/images/screen-welcome.png" width="19%" alt="소개 1: 대전 지하철·버스를 한눈에" />
+<img src="docs/images/screen-favorites.png" width="19%" alt="소개 2: 즐겨찾기" />
+<img src="docs/images/screen-widget.png" width="19%" alt="소개 3: 위젯" />
+<img src="docs/images/screen-directions.png" width="19%" alt="소개 4: 길찾기" />
+<img src="docs/images/screen-start.png" width="19%" alt="소개 5: 시작하기" />
+<br /><sub>움직이는 그림으로 핵심 기능을 소개하고, 마지막에 위치·알림 권한을 고르게 해요. 설정에서 다시 볼 수 있어요.</sub>
+</div>
 
 ## 개인정보를 지켜요
 

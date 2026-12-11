@@ -526,7 +526,8 @@ private fun TripCard(trip: PlannedTrip, onClick: () -> Unit, onShowOnMap: () -> 
                     )
                     // 가장 빠른 경로와 비교: "가장 빠름" 또는 "+3분"
                     if (fastestArrive != null) {
-                        val diff = (it.arriveSec - fastestArrive + 59) / 60
+                        // 화면에 보이는 도착 시각(분)끼리 비교한다. 초 단위로 올림하면 같은 17:45 인데 +1분이 붙었다.
+                        val diff = it.arriveSec / 60 - fastestArrive / 60
                         Text(
                             if (diff <= 0) "가장 빠름" else "+${diff}분",
                             fontSize = 12.sp,

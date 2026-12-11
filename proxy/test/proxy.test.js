@@ -143,3 +143,14 @@ test("원본이 실패해도 앱에는 오류 코드만 주고, 내부 문구는
     globalThis.fetch = realFetch;
   }
 });
+
+test("원본이 시간 안에 응답하지 않으면 504 upstream_timeout", async () => {
+  const { upstreamError, UPSTREAM_TIMEOUT_MS } = await import("../src/index.js");
+  assert.ok(UPSTREAM_TIMEOUT_MS > 0 && UPSTREAM_TIMEOUT_MS < 10000);
+  const t = upstreamError(Object.assign(new Error("signal timed out"), { name: "TimeoutError" }));
+  assert.equal(t.status, 504);
+  assert.deepEqual(await t.json(), { error: "upstream_timeout" });
+  const f = upstreamError(new Error("upstream HTTP 500"));
+  assert.equal(f.status, 502);
+  assert.deepEqual(await f.json(), { error: "upstream_failed" });
+});
