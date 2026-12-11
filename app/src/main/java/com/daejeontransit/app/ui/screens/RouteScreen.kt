@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.data.bus.busErrorText
 import java.time.LocalDateTime
 import com.daejeontransit.app.data.subway.DayType
 import androidx.compose.material3.OutlinedButton
@@ -98,7 +99,7 @@ fun RouteScreen(routeId: String, fromStop: String?, onBack: () -> Unit, onOpenSt
     suspend fun loadBuses() {
         app.bus.routeBuses(routeId)
             .onSuccess { buses = it; error = null }
-            .onFailure { error = it.message ?: "버스 위치를 불러오지 못했어요" }
+            .onFailure { error = busErrorText(it) }
     }
     LaunchedEffect(routeId) {
         while (true) {

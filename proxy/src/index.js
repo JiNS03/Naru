@@ -23,6 +23,8 @@ const ROUTE_PATH = /^\/routes\/(\d{8})\/buses$/;
 const CACHE_SECONDS = 30;
 const BUS_CACHE_SECONDS = 15; // 버스 위치는 더 자주 바뀐다
 const NAME_CACHE_SECONDS = 24 * 60 * 60; // 정류장 이름은 거의 안 바뀐다
+// 원본(공공데이터) 서버가 특정 정류장에서 응답하지 않고 멈출 때가 있다. 이만큼 기다리면 끊고 504 를 준다.
+export const UPSTREAM_TIMEOUT_MS = 6000;
 const RATE_LIMIT = { windowMs: 60_000, max: 60 }; // IP당 분당 60회 (격리 단위 best-effort)
 const hits = new Map();
 
@@ -53,7 +55,7 @@ export default {
       try {
         body = await fetchBusPositions(env, routeId);
       } catch (e) {
-        return json({ error: "upstream_failed" }, 502); // 원본 오류 문구는 내부 정보라 앱에 넘기지 않는다
+        return upstreamError(e); // 원본 오류 문구는 내부 정보라 앱에 넘기지 않는다
       }
       const res = json(body, 200, { "Cache-Control": `public, max-age=${BUS_CACHE_SECONDS}` });
       ctx.waitUntil(cache.put(cacheKey, res.clone()));
@@ -74,7 +76,7 @@ export default {
       // 도착 예정 버스가 없으면 응답에 정류장 이름이 없어서 정류소정보로 채운다.
       if (!body.stopName) body.stopName = await cachedStopName(env, stopId, cache, ctx);
     } catch (e) {
-      return json({ error: "upstream_failed" }, 502); // 원본 오류 문구는 내부 정보라 앱에 넘기지 않는다
+      return upstreamError(e); // 원본 오류 문구는 내부 정보라 앱에 넘기지 않는다
     }
     const res = json(body, 200, { "Cache-Control": `public, max-age=${CACHE_SECONDS}` });
     ctx.waitUntil(cache.put(cacheKey, res.clone()));
@@ -118,7 +120,7 @@ export function upstreamUrl(env, service, stopId) {
 
 export async function fetchArrivals(env, stopId, fetchImpl = fetch) {
   if (!env.SERVICE_KEY) throw new Error("SERVICE_KEY is not set");
-  const r = await fetchImpl(upstreamUrl(env, "arrive", stopId), { cf: { cacheTtl: 0 } });
+  const r = await fetchImpl(upstreamUrl(env, "arrive", stopId), { cf: { cacheTtl: 0 }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
   if (!r.ok) throw new Error(`upstream HTTP ${r.status}`);
   const xml = await r.text();
   return { stopId, fetchedAt: Date.now(), ...parseArrivals(xml) };
@@ -126,7 +128,7 @@ export async function fetchArrivals(env, stopId, fetchImpl = fetch) {
 
 /** 정류소정보에서 정류장 이름을 가져온다. 도착 예정 버스가 없을 때만 쓴다. */
 export async function fetchStopName(env, stopId, fetchImpl = fetch) {
-  const r = await fetchImpl(upstreamUrl(env, "station", stopId), { cf: { cacheTtl: 0 } });
+  const r = await fetchImpl(upstreamUrl(env, "station", stopId), { cf: { cacheTtl: 0 }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
   if (!r.ok) throw new Error(`upstream HTTP ${r.status}`);
   return parseStation(await r.text()).name;
 }
@@ -195,7 +197,7 @@ export function parseArrivals(xml) {
 
 export async function fetchBusPositions(env, routeId, fetchImpl = fetch) {
   if (!env.SERVICE_KEY) throw new Error("SERVICE_KEY is not set");
-  const r = await fetchImpl(upstreamUrl(env, "buspos", routeId), { cf: { cacheTtl: 0 } });
+  const r = await fetchImpl(upstreamUrl(env, "buspos", routeId), { cf: { cacheTtl: 0 }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
   if (!r.ok) throw new Error(`upstream HTTP ${r.status}`);
   return { routeId, fetchedAt: Date.now(), buses: parseBusPositions(await r.text()) };
 }
@@ -299,4 +301,10 @@ function json(body, status = 200, headers = {}) {
       ...headers,
     },
   });
+}
+
+/** 원본 실패 응답. 시간 초과는 504, 그 밖은 502. 내부 오류 문구는 넘기지 않는다. */
+export function upstreamError(e) {
+  const timedOut = e && (e.name === "TimeoutError" || e.name === "AbortError");
+  return timedOut ? json({ error: "upstream_timeout" }, 504) : json({ error: "upstream_failed" }, 502);
 }
