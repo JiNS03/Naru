@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.components
 
+import androidx.compose.material.icons.filled.Accessible
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.border
@@ -102,6 +103,21 @@ fun KindBadge(kind: BadgeKind) {
 }
 
 /**
+ * 저상버스 표시 ("♿ 저상"). 대전시 차량등록정보에서 저상으로 등록된 차량에만 붙인다.
+ * 화면 읽기는 줄 전체 설명에 "저상버스"를 넣으므로 여기서는 따로 읽지 않는다.
+ */
+@Composable
+fun LowFloorBadge(modifier: Modifier = Modifier) {
+    Row(
+        modifier.clip(RoundedCornerShape(6.dp)).background(TransitColors.PrimarySoft).padding(start = 4.dp, end = 6.dp, top = 1.dp, bottom = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Accessible, contentDescription = null, tint = TransitColors.Primary, modifier = Modifier.size(14.dp))
+        Text("저상", color = TransitColors.Primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
  * 지하철 방향 표시 ("→ 반석행"). 바로 앞의 초록 '1호선' 배지와 헷갈리지 않게
  * 채우지 않은 둥근 테두리 + 화살표 + 본문 색 글자로, 모양·색·채움을 모두 다르게 한다.
  */
@@ -168,6 +184,8 @@ fun ArrivalRow(
     titleColor: Color = TransitColors.Ink,
     /** 화면 읽기 프로그램이 읽을 한 문장. 없으면 보이는 글자를 이어 붙인다. */
     spoken: String? = null,
+    /** 저상버스면 제목 옆에 ♿ 저상 */
+    lowFloor: Boolean = false,
 ) {
     val description = spoken ?: listOfNotNull(title, subtitle, big, small).joinToString(", ")
     Row(
@@ -175,7 +193,10 @@ fun ArrivalRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = titleColor)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = titleColor)
+                if (lowFloor) LowFloorBadge()
+            }
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall)
         }
         Column(horizontalAlignment = Alignment.End) {
