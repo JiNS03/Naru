@@ -21,11 +21,13 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.daejeontransit.app"
+        // 플레이스토어 앱 ID. 한 번 올리면 바꿀 수 없다 (코드 패키지 namespace 는 그대로 둔다).
+        applicationId = "com.naru.transit"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // Google Play: 2026-08-31 부터 새 앱·업데이트는 Android 16(API 36) 이상을 대상으로 해야 한다.
+        targetSdk = 36
+        versionCode = 10
+        versionName = "1.0.0"
 
         val proxyUrl = localProps.getProperty("proxy.baseUrl", "https://example.invalid/").let { if (it.endsWith("/")) it else "$it/" }
         require(proxyUrl.startsWith("https://")) { "proxy.baseUrl 은 https:// 로 시작해야 해요" }
@@ -37,8 +39,23 @@ android {
         buildConfigField("String", "KAKAO_NATIVE_APP_KEY", "\"$kakaoKey\"")
     }
 
+    // 플레이스토어 업로드 키. 키 파일과 비밀번호는 저장소 밖(local.properties)에서만 읽는다.
+    // 없으면 서명하지 않은 릴리스가 만들어진다 (tools/make_upload_key.ps1 로 만든다).
+    val releaseStore = localProps.getProperty("release.storeFile", "").trim()
+    if (releaseStore.isNotEmpty()) {
+        signingConfigs {
+            create("upload") {
+                storeFile = file(releaseStore)
+                storePassword = localProps.getProperty("release.storePassword", "")
+                keyAlias = localProps.getProperty("release.keyAlias", "upload")
+                keyPassword = localProps.getProperty("release.keyPassword", "")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseStore.isNotEmpty()) signingConfig = signingConfigs.getByName("upload")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

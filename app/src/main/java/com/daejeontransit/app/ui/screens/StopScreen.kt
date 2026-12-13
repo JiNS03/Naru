@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import androidx.compose.ui.text.style.TextAlign
 import com.daejeontransit.app.ui.components.LowFloorBadge
 import com.daejeontransit.app.data.bus.busErrorText
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -134,6 +135,20 @@ fun StopScreen(stopId: String, onBack: () -> Unit, onOpenRoute: (routeId: String
         // 아래로 쓸어내리면 도착 정보를 바로 새로 받는다.
         PullToRefreshBox(isRefreshing = loading, onRefresh = { scope.launch { load(force = true) } }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+            // 오는 버스가 없으면(심야 등) 빈 화면 대신 안내
+            if (data != null && data?.arrivals.isNullOrEmpty() && error == null) {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("지금 오는 버스가 없어요", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "운행 시간이 끝났거나 아직 시작 전일 수 있어요. 노선별 첫차·막차는 버스 번호를 검색해 노선 화면의 운행 시간표에서 볼 수 있어요.",
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 6.dp, start = 12.dp, end = 12.dp),
+                        )
+                    }
+                }
+            }
             items(data?.arrivals.orEmpty().sortedForDisplay()) { a ->
                 val t = clock.text(a, data?.fetchedAt)
                 val lowFloor = app.vehicles.isLowFloor(a.carNo)
