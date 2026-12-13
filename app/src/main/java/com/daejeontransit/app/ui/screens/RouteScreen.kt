@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.ui.components.LowFloorBadge
 import com.daejeontransit.app.data.bus.busErrorText
 import java.time.LocalDateTime
 import com.daejeontransit.app.data.subway.DayType
@@ -117,6 +118,8 @@ fun RouteScreen(routeId: String, fromStop: String?, onBack: () -> Unit, onOpenSt
         ?.takeIf { it >= 0 } ?: 0
     val current = (dirIndex ?: startDir).coerceIn(0, directions.lastIndex.coerceAtLeast(0))
     val busNodes = BusNetworkMath.busesByDirection(directions, buses?.buses.orEmpty())
+    // 저상버스가 서 있는(지난) 정류장
+    val lowFloorNodes = buses?.buses.orEmpty().filter { app.vehicles.isLowFloor(it.plateNo) }.map { it.nodeId }.toSet()
     val list = directions.getOrNull(current).orEmpty().mapNotNull { byNode[it] }
     val listState = rememberLazyListState()
     LaunchedEffect(current, list.size) {
@@ -188,6 +191,7 @@ fun RouteScreen(routeId: String, fromStop: String?, onBack: () -> Unit, onOpenSt
                             first = i == 0,
                             last = i == list.lastIndex,
                             hasBus = hasBus,
+                            lowFloor = hasBus && s.node in lowFloorNodes,
                             emphasized = here || fav,
                             note = listOfNotNull(if (here) "여기" else null, if (fav) "즐겨찾기" else null).joinToString(" · "),
                             onClick = { onOpenStop(s.queryId) },
@@ -219,13 +223,14 @@ private fun StopLine(
     first: Boolean,
     last: Boolean,
     hasBus: Boolean,
+    lowFloor: Boolean = false,
     emphasized: Boolean,
     note: String,
     onClick: () -> Unit,
     starred: Boolean,
     onStar: () -> Unit,
 ) {
-    val spoken = listOfNotNull(stop.name, stop.ars?.let { "정류장 번호 $it" }, if (hasBus) "버스 있음" else null, note.ifEmpty { null })
+    val spoken = listOfNotNull(stop.name, stop.ars?.let { "정류장 번호 $it" }, if (hasBus) (if (lowFloor) "저상버스 있음" else "버스 있음") else null, note.ifEmpty { null })
         .joinToString(", ")
     Column {
         Row(
@@ -255,7 +260,10 @@ private fun StopLine(
                     color = TransitColors.Ink,
                 )
                 val sub = listOfNotNull(stop.ars, if (hasBus) "버스 있음" else null, note.ifEmpty { null }).joinToString(" · ")
-                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall)
+                    if (lowFloor) LowFloorBadge()
+                }
             }
             // 이 정류장에서 이 노선을 즐겨찾기하면 즐겨찾기 탭에서 몇 분 뒤 오는지 바로 보인다.
             StarButton(starred = starred, onToggle = onStar)

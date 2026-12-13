@@ -1,5 +1,6 @@
 package com.daejeontransit.app
 
+import com.daejeontransit.app.data.bus.BusVehicles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +29,8 @@ class TransitApp : Application() {
     val departures by lazy { DepartureLog(this) }
     val bus by lazy { BusRepository { stopId, data -> departures.observe(stopId, data) { timetables.dayTypeFor(it).key } } }
     val busNetwork by lazy { BusNetworkRepository(this) }
+    /** 저상버스 차량 목록 (앱 내장) */
+    val vehicles by lazy { BusVehicles(this) }
     val directions by lazy { DirectionsRepository(this, busNetwork, timetables) }
     val settings by lazy { Settings(this) }
     val lastTrainScheduler by lazy { LastTrainScheduler(this) }
@@ -43,6 +46,7 @@ class TransitApp : Application() {
         WidgetUpdater.schedulePeriodic(this)
         // 내 주변·검색을 처음 열 때 기다리지 않도록 정류장·노선 데이터를 미리 읽어 둔다.
         preloadScope.launch { busNetwork.isAvailable() }
+        preloadScope.launch { vehicles.index }
         // 카카오맵은 키가 있을 때만 켠다. 키가 없으면 내 주변 탭은 목록만 보여 준다.
         if (BuildConfig.KAKAO_NATIVE_APP_KEY.isNotBlank()) KakaoMapSdk.init(this, BuildConfig.KAKAO_NATIVE_APP_KEY)
     }

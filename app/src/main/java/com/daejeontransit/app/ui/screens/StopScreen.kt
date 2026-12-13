@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.ui.components.LowFloorBadge
 import com.daejeontransit.app.data.bus.busErrorText
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -135,8 +136,10 @@ fun StopScreen(stopId: String, onBack: () -> Unit, onOpenRoute: (routeId: String
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
             items(data?.arrivals.orEmpty().sortedForDisplay()) { a ->
                 val t = clock.text(a, data?.fetchedAt)
+                val lowFloor = app.vehicles.isLowFloor(a.carNo)
                 val spoken = listOfNotNull(
                     "${a.routeNo}번 버스",
+                    if (lowFloor) "저상버스" else null,
                     a.destination?.let { "$it 방면" },
                     t.spoken,
                     a.stopsAway?.takeIf { !a.isWaitingAtGarage }?.let { "${it}정거장 전" },
@@ -151,7 +154,10 @@ fun StopScreen(stopId: String, onBack: () -> Unit, onOpenRoute: (routeId: String
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(a.routeNo, color = TransitColors.Primary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(a.routeNo, color = TransitColors.Primary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            if (lowFloor) LowFloorBadge()
+                        }
                         val sub = listOfNotNull(a.routeType, a.destination?.let { "$it 방면" }).joinToString(" · ")
                         if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall)
                     }

@@ -17,6 +17,8 @@ __pycache__/
 
 # 버스 노선·정류장 원본 응답 (tools/fetch_bus_network.ps1). 앱에는 변환한 assets/bus_network.json 만 넣는다
 data/bus/raw/
+# 버스 차량 등록정보 원본 응답 (tools/fetch_bus_vehicles.ps1). 앱에는 변환한 assets/bus_vehicles.json 만 넣는다
+data/bus/vehicles/
 
 # OpenStreetMap 원본 (tools/osm_*). 앱에는 계산한 환승 도보 시간만 넣는다
 data/osm/raw/
