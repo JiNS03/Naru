@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.ui.components.SmoothBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -157,7 +158,7 @@ fun FavoriteQuickSheet(
     /** 지하철 즐겨찾기만: 막차 알림 켜고 끄기 */
     onToggleAlert: ((Boolean) -> Unit)? = null,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TransitColors.Surface) {
+    SmoothBottomSheet(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
             Text(
                 favorite.title,

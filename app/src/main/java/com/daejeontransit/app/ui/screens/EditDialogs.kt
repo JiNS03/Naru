@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.ui.components.SmoothBottomSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,7 +60,7 @@ fun EditFavoriteSheet(
     var alert by remember(favorite.id) { mutableStateOf(favorite.lastTrainAlert) }
     var routeFilter by remember(favorite.id) { mutableStateOf(favorite.routeFilter) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TransitColors.Surface) {
+    SmoothBottomSheet(onDismiss = onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
