@@ -5,3 +5,9 @@ proxy.appToken=<wrangler secret put APP_TOKEN 에 넣은 값과 같은 긴 무�
 
 # 카카오맵 네이티브 앱 키 (developers.kakao.com → 내 애플리케이션 → 앱 키). 비워 두면 내 주변 지도 없이 목록만 보여 준다
 kakao.nativeAppKey=
+
+# 플레이스토어 업로드 키 (tools/make_upload_key.ps1 이 채운다). 키 파일은 저장소 밖에 둔다. 비워 두면 서명하지 않은 릴리스가 만들어진다
+release.storeFile=
+release.storePassword=
+release.keyAlias=upload
+release.keyPassword=

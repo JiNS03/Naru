@@ -7,7 +7,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- 정확한 알람 권한(SCHEDULE_EXACT_ALARM)은 쓰지 않는다. Play 는 알람·캘린더 앱에만 허용한다.
+         막차 알림은 안드로이드 12+ 에서 알림 시각 5분 안쪽 창으로 울린다 (LastTrainScheduler). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application

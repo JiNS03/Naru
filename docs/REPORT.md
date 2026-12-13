@@ -222,7 +222,7 @@ Windows에서는 `powershell -ExecutionPolicy Bypass -File tools\set_app_token.p
 1. Android Studio에서 이 저장소를 연다.
 2. `local.properties.example` 을 참고해 `local.properties` 에 `proxy.baseUrl`, `proxy.appToken` 을 넣는다.
    프록시 없이도 지하철 기능과 위젯은 동작한다.
-   내 주변 지도를 쓰려면 카카오 개발자 콘솔에서 앱을 만들고 Android 플랫폼(패키지 `com.daejeontransit.app`, 빌드하는 PC의 서명 키 해시)을 등록한 뒤,
+   내 주변 지도를 쓰려면 카카오 개발자 콘솔에서 앱을 만들고 Android 플랫폼(패키지 `com.naru.transit`, 빌드하는 PC의 서명 키 해시. 플레이스토어 배포 시 업로드 키와 Play 앱 서명 키의 해시도)을 등록한 뒤,
    카카오맵 사용 설정을 켜고 네이티브 앱 키를 `kakao.nativeAppKey` 에 넣는다. 비워 두면 지도 없이 목록만 보인다.
    디버그 키 해시: `keytool -exportcert -alias androiddebugkey -keystore ~/.android/debug.keystore -storepass android | openssl sha1 -binary | openssl base64`
 3. 휴대폰을 개발자 모드 + USB 디버깅으로 연결하고 Run.

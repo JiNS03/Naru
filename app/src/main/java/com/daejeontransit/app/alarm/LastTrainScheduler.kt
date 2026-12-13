@@ -1,5 +1,6 @@
 package com.daejeontransit.app.alarm
 
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -65,6 +66,8 @@ class LastTrainScheduler(private val context: Context) {
         )
     }
 
+    // 정확한 알람은 안드로이드 11 이하(권한 필요 없음)에서만 쓴다. lint 는 버전 분기를 따라가지 못한다.
+    @SuppressLint("MissingPermission")
     private fun schedule(
         id: Long, title: String, station: String, direction: Direction,
         lastClock: String, walk: Int, at: LocalDateTime,
@@ -79,8 +82,9 @@ class LastTrainScheduler(private val context: Context) {
         }
         val pi = pendingIntent(id, intent)
         val millis = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val canExact = Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
-        if (canExact) {
+        // 정확한 알람 권한(SCHEDULE_EXACT_ALARM)은 요청하지 않는다 (Play 정책: 알람·캘린더 앱 전용).
+        // 안드로이드 11 이하는 권한 없이 정확한 알람이 되고, 12 이상은 5분 창으로 울린다.
+        if (Build.VERSION.SDK_INT < 31) {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, pi)
         } else {
             // 정확한 알람 권한이 없으면 최대 5분 앞당겨 울리도록 창을 준다.
