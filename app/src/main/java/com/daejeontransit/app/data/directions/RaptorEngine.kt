@@ -53,11 +53,24 @@ sealed class Pattern {
         val firstSec: Int,
         val lastSec: Int,
         val intervalSec: Int,
+        /** 공식 운행시간표의 기점 출발 시각(운행일 기준 초, 오름차순). 있으면 간격 대신 이 시각을 쓴다. */
+        val originDeparturesSec: IntArray? = null,
     ) : Pattern() {
         override fun departure(index: Int, readyAt: Int, anytime: Boolean): Int? {
-            if (intervalSec <= 0) return null
-            if (anytime) return readyAt + intervalSec / 2
+            if (anytime) return if (intervalSec > 0) readyAt + intervalSec / 2 else null
             val off = cumSec[index]
+            val deps = originDeparturesSec
+            if (deps != null && deps.isNotEmpty()) {
+                // 기점 출발 + 이 정류장까지 걸리는 시간 >= readyAt 인 첫 회차
+                var lo = 0
+                var hi = deps.size
+                while (lo < hi) {
+                    val mid = (lo + hi) ushr 1
+                    if (deps[mid] + off < readyAt) lo = mid + 1 else hi = mid
+                }
+                return if (lo < deps.size) deps[lo] + off else null
+            }
+            if (intervalSec <= 0) return null
             val first = firstSec + off
             val last = lastSec + off
             return when {

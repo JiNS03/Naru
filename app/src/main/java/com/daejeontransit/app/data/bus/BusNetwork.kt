@@ -46,12 +46,21 @@ data class BusRoute(
     val last: String? = null,
     /** 요일별 기점 첫차·막차·배차 간격. 키는 DayType.key (weekday, saturday, holiday). */
     val schedule: Map<String, DaySchedule> = emptyMap(),
+    /** 대전시 운행시간표의 노선 유형 (급행, 도시형, 외곽). bus_timetable.json 에서 채운다. */
+    val category: String? = null,
+    /** 운행시간표의 차량 메모 (예: "저상 9대 순환") */
+    val vehicleNote: String? = null,
+    /** 운행시간표 시행일 (예: "2026.04.25") */
+    val timetableDate: String? = null,
 ) {
     /** "급행1", "102" 처럼 화면에 보일 이름. 급행·첨단은 번호 앞에 붙여 구분한다. */
     val displayName: String get() = if (type == "급행" || type == "첨단") "$type$no" else no
 }
 
-/** 요일 하나의 운행 요약 ("05:45" ~ "22:30", 8분 간격). 첫차·막차는 공식 값, 사이 시각은 간격으로 추정한다. */
+/**
+ * 요일 하나의 운행 정보 ("05:45" ~ "22:30", 8분 간격).
+ * [departures] 가 있으면 대전시 운행시간표의 회차별 출발 시각이고, 없으면 첫차·막차 사이를 간격으로 추정한다.
+ */
 @Serializable
 data class DaySchedule(
     /** 기점 첫차·막차 */
@@ -61,6 +70,37 @@ data class DaySchedule(
     /** 회차지(반환점) 첫차·막차. 원본에 없으면 null */
     val turnFirst: String? = null,
     val turnLast: String? = null,
+    /** 공식 기점 출발 시각(하루 분, 오름차순, 자정을 넘으면 24*60 이상). 비어 있으면 간격으로 추정 */
+    val departures: List<Int> = emptyList(),
+    /** 공식 회차지 출발 시각. 비어 있으면 간격으로 추정 */
+    val turnDepartures: List<Int> = emptyList(),
+)
+
+/** assets/bus_timetable.json — 대전시 시내버스 운행시간표(xlsx)를 tools/bus_timetable_to_json.py 로 바꾼 것. */
+@Serializable
+data class BusTimetableFile(
+    val version: String,
+    val routes: Map<String, OfficialRoute> = emptyMap(),
+)
+
+@Serializable
+data class OfficialRoute(
+    val name: String? = null,
+    val category: String? = null,
+    val note: String? = null,
+    val effective: String? = null,
+    val days: Map<String, OfficialDay> = emptyMap(),
+)
+
+@Serializable
+data class OfficialDay(
+    val first: String,
+    val last: String,
+    val interval: Int = 0,
+    val turnFirst: String? = null,
+    val turnLast: String? = null,
+    val origin: List<Int> = emptyList(),
+    val turn: List<Int> = emptyList(),
 )
 
 @Serializable
@@ -86,6 +126,10 @@ object BusNetworkMath {
      * 막차가 지났으면 null. 막차가 첫차보다 이르면(자정 넘는 막차) 다음 날로 본다.
      */
     fun nextOriginDeparture(day: DaySchedule, nowMinute: Int): Int? {
+        if (day.departures.isNotEmpty()) {
+            val d = day.departures
+            return d.firstOrNull { it >= serviceNow(nowMinute, d.first(), d.last()) }
+        }
         val first = clockToMinute(day.first) ?: return null
         var last = clockToMinute(day.last) ?: return null
         if (day.interval <= 0) return null
@@ -109,20 +153,72 @@ object BusNetworkMath {
         val (next, fromRecord) = nextLearnedDeparture(day, nowMinute, learned)
             ?: return "대기 중" to "차고지 대기 · 오늘 운행 시간이 끝났어요"
         val m = ((next % (24 * 60)) + 24 * 60) % (24 * 60)
-        return "%02d:%02d 출발".format(m / 60, m % 60) to
-            (if (fromRecord) "차고지 대기 · 실제 출발 기록 기준" else "차고지 대기 · 배차 간격 기준 예상")
+        return "%02d:%02d 출발".format(m / 60, m % 60) to when {
+            fromRecord -> "차고지 대기 · 실제 출발 기록 기준"
+            day.departures.isNotEmpty() -> "차고지 대기 · 공식 시간표 기준"
+            else -> "차고지 대기 · 배차 간격 기준 예상"
+        }
     }
 
     /** [nowMinute] 이후 첫 출발 (기록으로 고친 시간표 기준). 두 번째 값은 기록으로 고친 회차인지. 막차가 지났으면 null. */
     fun nextLearnedDeparture(day: DaySchedule, nowMinute: Int, learned: List<Int>): Pair<Int, Boolean>? {
         if (learned.isEmpty()) return nextOriginDeparture(day, nowMinute)?.let { it to false }
-        val slots = DepartureLearning.adjust(departureTimes(day.first, day.last, day.interval), learned, day.interval)
+        val slots = DepartureLearning.adjust(originTimes(day), learned, day.interval)
         if (slots.isEmpty()) return null
-        val first = slots.first().first
-        val last = slots.last().first
-        val now = if (nowMinute < first && nowMinute + 24 * 60 <= last) nowMinute + 24 * 60 else nowMinute
+        val now = serviceNow(nowMinute, slots.first().first, slots.last().first)
         return slots.firstOrNull { it.first >= now }
     }
+
+    /** 기점 출발 시각 목록: 공식 시간표가 있으면 그것, 없으면 첫차~막차를 간격으로 나눈 추정. */
+    fun originTimes(day: DaySchedule): List<Int> =
+        day.departures.ifEmpty { departureTimes(day.first, day.last, day.interval) }
+
+    /** 회차지 출발 시각 목록. 회차지 첫차·막차도 없으면 빈 목록. */
+    fun turnTimes(day: DaySchedule): List<Int> = day.turnDepartures.ifEmpty {
+        val f = day.turnFirst
+        val l = day.turnLast
+        if (f != null && l != null) departureTimes(f, l, day.interval) else emptyList()
+    }
+
+    /** 새벽(첫차 전, 자정 넘는 막차 시간대)은 전날 운행의 연장으로 본다. */
+    private fun serviceNow(nowMinute: Int, first: Int, last: Int): Int =
+        if (nowMinute < first && nowMinute + 24 * 60 <= last) nowMinute + 24 * 60 else nowMinute
+
+    /**
+     * 노선에 운행시간표를 합친다. 시간표에 있는 요일은 공식 값으로 바꾸고, 없는 요일은 그대로 둔다.
+     * 시각 목록은 오름차순이고 0~30시 안일 때만 쓴다 (형식이 틀리면 간격 추정으로 돌아간다).
+     */
+    fun withOfficial(route: BusRoute, official: OfficialRoute?): BusRoute {
+        if (official == null || official.days.isEmpty()) return route
+        val days = route.schedule.toMutableMap()
+        for ((key, d) in official.days) {
+            if (clockToMinute(d.first) == null || clockToMinute(d.last) == null) continue
+            val old = days[key]
+            val turnOk = d.turnFirst?.let(::clockToMinute) != null && d.turnLast?.let(::clockToMinute) != null
+            days[key] = DaySchedule(
+                first = d.first,
+                last = d.last,
+                interval = d.interval.takeIf { it in 1..240 } ?: old?.interval ?: 0,
+                turnFirst = if (turnOk) d.turnFirst else old?.turnFirst,
+                turnLast = if (turnOk) d.turnLast else old?.turnLast,
+                departures = validTimes(d.origin),
+                turnDepartures = if (turnOk) validTimes(d.turn) else emptyList(),
+            )
+        }
+        val weekday = days["weekday"]
+        return route.copy(
+            schedule = days,
+            first = weekday?.first ?: route.first,
+            last = weekday?.last ?: route.last,
+            interval = weekday?.interval?.takeIf { it > 0 } ?: route.interval,
+            category = official.category ?: route.category,
+            vehicleNote = official.note ?: route.vehicleNote,
+            timetableDate = official.effective ?: route.timetableDate,
+        )
+    }
+
+    private fun validTimes(t: List<Int>): List<Int> =
+        if (t.all { it in 0..(30 * 60) } && t.zipWithNext().all { (a, b) -> a < b }) t else emptyList()
 
     /**
      * 첫차부터 배차 간격마다, 막차까지 출발 시각(하루 분). 막차는 간격에 딱 맞지 않아도 넣는다.
@@ -240,15 +336,23 @@ class BusNetworkRepository(private val context: Context) {
     private var stopByNode: Map<String, BusStop> = emptyMap()
     private var stopByArs: Map<String, BusStop> = emptyMap()
     private var routeById: Map<String, BusRoute> = emptyMap()
+    private var timetableVersion: String? = null
 
     private suspend fun load(): BusNetworkFile? = mutex.withLock {
         if (!loaded) {
             file = withContext(Dispatchers.IO) {
-                try {
+                val net = try {
                     context.assets.open(ASSET).use { json.decodeFromString<BusNetworkFile>(it.readBytes().decodeToString()) }
                 } catch (e: FileNotFoundException) {
                     null
                 }
+                // 운행시간표가 있으면 노선마다 공식 출발 시각을 합친다. 없거나 읽지 못하면 간격 추정 그대로.
+                val official = runCatching {
+                    context.assets.open(TIMETABLE_ASSET).use { json.decodeFromString<BusTimetableFile>(it.readBytes().decodeToString()) }
+                }.getOrNull()
+                timetableVersion = official?.version
+                if (net != null && official != null) net.copy(routes = net.routes.map { BusNetworkMath.withOfficial(it, official.routes[it.id]) })
+                else net
             }
             file?.let { f ->
                 stopByNode = f.stops.associateBy { it.node }
@@ -263,6 +367,12 @@ class BusNetworkRepository(private val context: Context) {
     suspend fun isAvailable(): Boolean = load() != null
 
     suspend fun version(): String? = load()?.version
+
+    /** 합쳐진 운행시간표 판 (예: "2026-12-04"). 없으면 null */
+    suspend fun timetableVersion(): String? {
+        load()
+        return timetableVersion
+    }
 
     suspend fun stops(): List<BusStop> = load()?.stops.orEmpty()
 
@@ -298,5 +408,6 @@ class BusNetworkRepository(private val context: Context) {
 
     companion object {
         const val ASSET = "bus_network.json"
+        const val TIMETABLE_ASSET = "bus_timetable.json"
     }
 }

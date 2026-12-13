@@ -216,6 +216,7 @@ class DirectionsRepository(
                     firstSec = first * 60,
                     lastSec = last * 60,
                     intervalSec = day.interval * 60,
+                    originDeparturesSec = day.departures.takeIf { it.isNotEmpty() }?.map { it * 60 }?.toIntArray(),
                 )
             }
 

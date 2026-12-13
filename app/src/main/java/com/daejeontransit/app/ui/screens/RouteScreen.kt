@@ -137,9 +137,10 @@ fun RouteScreen(routeId: String, fromStop: String?, onBack: () -> Unit, onOpenSt
                 )
                 if (r != null) {
                     Text(
-                        listOfNotNull(r.type, listOfNotNull(r.start, r.turn).joinToString(" ↔ ").ifEmpty { null }).joinToString(" · "),
+                        listOfNotNull(r.category ?: r.type, listOfNotNull(r.start, r.turn).joinToString(" ↔ ").ifEmpty { null }).joinToString(" · "),
                         color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp,
                     )
+                    r.vehicleNote?.let { Text(it, color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp) }
                     val times = listOfNotNull(
                         r.interval?.let { "배차 ${it}분" },
                         if (r.first != null && r.last != null) "첫차 ${r.first} · 막차 ${r.last}" else null,
