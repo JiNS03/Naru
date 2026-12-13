@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.ui.components.DirectionChip
 import com.daejeontransit.app.data.fav.SubwayFavorites
 import com.daejeontransit.app.data.fav.BusFavorites
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -333,14 +334,7 @@ private fun SubwayFavoriteCard(fav: Favorite, departures: List<Departure>, now: 
             // 역 이름은 크게, 방향은 옆에 작은 표시로 (너무 작지 않게 13sp 굵게)
             val (name, directionTag) = SubwayFavorites.labels(fav)
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-            Text(
-                directionTag,
-                color = TransitColors.Line1,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(TransitColors.Line1Soft).padding(horizontal = 8.dp, vertical = 3.dp),
-            )
+            DirectionChip(directionTag)
             Spacer(Modifier.weight(1f))
             when {
                 editMode -> Text("편집", color = TransitColors.Primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
