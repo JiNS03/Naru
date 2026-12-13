@@ -15,7 +15,10 @@ val localProps = Properties().apply {
 
 android {
     namespace = "com.daejeontransit.app"
-    compileSdk = 35
+    // Compose 1.13(BOM 2026.12)이 API 37.1 이상으로 컴파일하기를 요구한다. 실행 동작은 targetSdk 가 정한다.
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.daejeontransit.app"
