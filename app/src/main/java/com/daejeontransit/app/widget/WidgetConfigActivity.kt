@@ -101,12 +101,27 @@ class WidgetConfigActivity : ComponentActivity() {
         when {
             fromApp -> finish()
             isTaskRoot -> finishAndRemoveTask()
-            else -> {
+            // 나루 앱 화면 위에 열렸으면(같은 작업) 앱 화면이 튀어나오지 않게 작업을 뒤로 보낸다.
+            inOwnAppTask() -> {
                 moveTaskToBack(true)
                 finish()
             }
+            // 위젯을 놓을 때는 홈 화면(런처)의 작업 안에서 열린다. 남의 작업을 뒤로 보내면
+            // 런처가 '설정 완료' 결과를 못 받아 위젯이 생기지 않았다. 그냥 닫으면 홈으로 돌아간다.
+            else -> finish()
         }
     }
+
+    /** 지금 작업이 나루 앱의 작업인지 (런처 같은 다른 앱의 작업이면 false) */
+    private fun inOwnAppTask(): Boolean = runCatching {
+        val am = getSystemService(ActivityManager::class.java)
+        am.appTasks.any { t ->
+            val info = t.taskInfo ?: return@any false
+            @Suppress("DEPRECATION")
+            val id = if (Build.VERSION.SDK_INT >= 29) info.taskId else info.persistentId
+            id == taskId
+        }
+    }.getOrDefault(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
