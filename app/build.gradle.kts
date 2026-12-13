@@ -26,8 +26,8 @@ android {
         minSdk = 26
         // Google Play: 2026-08-31 부터 새 앱·업데이트는 Android 16(API 36) 이상을 대상으로 해야 한다.
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.0.0"
+        versionCode = 11
+        versionName = "1.0.1"
 
         val proxyUrl = localProps.getProperty("proxy.baseUrl", "https://example.invalid/").let { if (it.endsWith("/")) it else "$it/" }
         require(proxyUrl.startsWith("https://")) { "proxy.baseUrl 은 https:// 로 시작해야 해요" }
