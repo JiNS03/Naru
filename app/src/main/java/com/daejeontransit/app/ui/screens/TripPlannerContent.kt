@@ -5,6 +5,7 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.foundation.border
 import com.daejeontransit.app.ui.components.ExpandableMap
 import com.daejeontransit.app.data.directions.TravelMode
+import com.daejeontransit.app.data.directions.RaptorEngine
 import com.daejeontransit.app.data.directions.LegStatus
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.alpha
@@ -143,6 +144,8 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
     var precise by remember { mutableStateOf(hasFineLocation(context)) }
     var trips by remember { mutableStateOf<List<PlannedTrip>?>(null) }
     var mode by rememberSaveable { mutableStateOf(TravelMode.ALL) }
+    /** 최대 환승 횟수 (설정에 저장, 기본 제한 없음) */
+    val maxTransfers by app.settings.maxTransfers.collectAsState(initial = RaptorEngine.MAX_TRANSFERS)
     /** 목록 위 지도에 보여 줄 경로 (카드를 누르기 전에도 지도가 보이게) */
     var preview by remember { mutableStateOf(0) }
     var previewLines by remember { mutableStateOf(emptyList<LegLine>()) }
@@ -242,7 +245,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
             else -> "n:${it.node}"
         }
     }
-    LaunchedEffect(keyOf(from), keyOf(to), mode) {
+    LaunchedEffect(keyOf(from), keyOf(to), mode, maxTransfers) {
         val o = from ?: return@LaunchedEffect
         val d = to ?: return@LaunchedEffect
         if (o.node >= 0 && o.node == d.node) { trips = emptyList(); return@LaunchedEffect }
@@ -254,6 +257,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
             Place(d.lat, d.lng, d.name, d.node.takeIf { it >= 0 }),
             LocalDateTime.now(),
             mode,
+            maxTransfers,
         )
         planning = false
     }
@@ -371,6 +375,10 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     onSelect = { mode = it },
                 )
             }
+            item {
+                // 최대 환승 횟수: 고르면 그 안에서만 경로를 찾는다 (이 휴대폰에 기억)
+                TransferLimitRow(maxTransfers) { n -> scope.launch { app.settings.setMaxTransfers(n) } }
+            }
         }
         if (editing != null) {
             item {
@@ -426,7 +434,16 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                 planning -> item { Text("경로를 찾는 중…", color = TransitColors.SubInk) }
                 trips.isNullOrEmpty() -> item {
                     TransitCard {
-                        Text("지금은 갈 수 있는 대중교통 경로를 못 찾았어요", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            if (maxTransfers < RaptorEngine.MAX_TRANSFERS) "${transferLabel(maxTransfers)}로는 갈 수 있는 경로를 못 찾았어요"
+                            else "지금은 갈 수 있는 대중교통 경로를 못 찾았어요",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        if (maxTransfers < RaptorEngine.MAX_TRANSFERS) {
+                            TextButton(onClick = { scope.launch { app.settings.setMaxTransfers(maxTransfers + 1) } }) {
+                                Text("환승을 ${maxTransfers + 1}번까지 늘려서 찾기")
+                            }
+                        }
                         Text("운행이 끝났거나, 대전 밖이거나, 정류장에서 너무 멀 수 있어요.", style = MaterialTheme.typography.bodySmall)
                         OutlinedButton(onClick = { openKakaoRoute(context, to.name, to.lat, to.lng) }) { Text("카카오맵으로 찾기") }
                     }
@@ -438,7 +455,10 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     if (BuildConfig.KAKAO_NATIVE_APP_KEY.isNotBlank() && previewMapError == null && previewLines.isNotEmpty()) {
                         item(key = "preview-map") {
                             ExpandableMap(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(16.dp))) { m ->
-                                TripMap(lines = previewLines, onError = { previewMapError = it }, modifier = m)
+                                TripMap(
+                                    lines = previewLines, onError = { previewMapError = it }, modifier = m,
+                                    transfers = previewTrip?.let { DirectionsRepository.transferMarks(it.itinerary, it.network) }.orEmpty(),
+                                )
                             }
                         }
                     }
@@ -454,7 +474,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     }
                     item {
                         Text(
-                            "버스 시간은 배차 간격으로 추정해요. 첫 버스는 경로를 열면 실시간으로 보여 줘요.",
+                            "버스 시간은 대전시 운행시간표로 계산해요 (시간표가 없는 노선은 배차 간격으로 추정). 첫 버스는 경로를 열면 실시간으로 보여 줘요.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -462,6 +482,26 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** 0 → "환승 없이", 1~2 → "환승 N번까지", 최대 → "환승 제한 없음" */
+private fun transferLabel(n: Int): String = when {
+    n <= 0 -> "환승 없이"
+    n >= RaptorEngine.MAX_TRANSFERS -> "환승 제한 없음"
+    else -> "환승 ${n}번까지"
+}
+
+/** 최대 환승 횟수 고르기: 제한 없음 / 2번 / 1번 / 환승 없이 */
+@Composable
+private fun TransferLimitRow(selected: Int, onSelect: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("최대 환승", style = MaterialTheme.typography.labelMedium, color = TransitColors.SubInk)
+        Segmented(
+            listOf(RaptorEngine.MAX_TRANSFERS to "제한 없음", 2 to "2번", 1 to "1번", 0 to "환승 없이"),
+            selected.coerceIn(0, RaptorEngine.MAX_TRANSFERS),
+            onSelect = onSelect,
+        )
     }
 }
 
@@ -788,7 +828,7 @@ private fun TripDetail(
         if (BuildConfig.KAKAO_NATIVE_APP_KEY.isNotBlank() && mapError == null && lines.isNotEmpty()) {
             item {
                 ExpandableMap(Modifier.padding(start = 8.dp).fillMaxWidth().height(260.dp).clip(RoundedCornerShape(16.dp))) { m ->
-                    TripMap(lines = lines, onError = { mapError = it }, modifier = m)
+                    TripMap(lines = lines, onError = { mapError = it }, modifier = m, transfers = DirectionsRepository.transferMarks(trip.itinerary, trip.network))
                 }
             }
         }

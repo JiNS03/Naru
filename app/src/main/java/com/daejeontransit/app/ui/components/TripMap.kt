@@ -21,6 +21,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.daejeontransit.app.data.directions.LegLine
+import com.daejeontransit.app.data.directions.TransferMark
 import com.daejeontransit.app.ui.theme.TransitColors
 import com.kakao.vectormap.KakaoMap
 import com.kakao.vectormap.KakaoMapReadyCallback
@@ -40,7 +41,13 @@ import com.kakao.vectormap.shape.PolylineStyles
  * 걷기는 회색 가는 선, 버스는 파란 굵은 선(실제 주행 경로), 지하철은 1호선 초록 굵은 선.
  */
 @Composable
-fun TripMap(lines: List<LegLine>, onError: (String) -> Unit, modifier: Modifier = Modifier) {
+fun TripMap(
+    lines: List<LegLine>,
+    onError: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    /** 환승 지점 표시 ("환승 1 · 대전역 → 911") */
+    transfers: List<TransferMark> = emptyList(),
+) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -89,7 +96,9 @@ fun TripMap(lines: List<LegLine>, onError: (String) -> Unit, modifier: Modifier 
         }
     }
 
-    LaunchedEffect(kakaoMap, lines) {
+    val ink = TransitColors.Ink.toArgb()
+
+    LaunchedEffect(kakaoMap, lines, transfers) {
         val map = kakaoMap ?: return@LaunchedEffect
         map.shapeManager?.layer?.let { layer ->
             layer.removeAll()
@@ -113,6 +122,15 @@ fun TripMap(lines: List<LegLine>, onError: (String) -> Unit, modifier: Modifier 
             all.lastOrNull()?.let { (lat, lng) ->
                 layer.addLabel(LabelOptions.from(LatLng.from(lat, lng)).setStyles(LabelStyles.from(LabelStyle.from(dot((18 * density).toInt(), urgent, surface, density)).setApplyDpScale(false))))
             }
+            // 환승 지점: 점 + 말풍선 글 ("환승 1 · 대전역 → 911"). 다음 탈것 색 테두리.
+            transfers.forEach { t ->
+                val color = if (t.subway) subway else bus
+                layer.addLabel(
+                    LabelOptions.from(LatLng.from(t.lat, t.lng)).setStyles(
+                        LabelStyles.from(LabelStyle.from(transferPin(t.label, color, surface, ink, density)).setAnchorPoint(0.5f, 1f).setApplyDpScale(false)),
+                    ),
+                )
+            }
         }
         if (all.size >= 2) {
             map.moveCamera(CameraUpdateFactory.fitMapPoints(all.map { LatLng.from(it.first, it.second) }.toTypedArray(), (40 * density).toInt()))
@@ -120,6 +138,46 @@ fun TripMap(lines: List<LegLine>, onError: (String) -> Unit, modifier: Modifier 
     }
 
     AndroidView(factory = { TouchHoldFrame(it, mapView) }, modifier = modifier)
+}
+
+/** 환승 말풍선: 둥근 상자에 글, 아래 꼬리 끝에 점. 꼬리 끝이 환승 지점에 오도록 아래 가운데를 기준점으로 쓴다. */
+private fun transferPin(text: String, color: Int, surface: Int, ink: Int, density: Float): Bitmap {
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 13f * density
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        this.color = ink
+    }
+    val padH = 10f * density
+    val boxH = 28f * density
+    val tail = 8f * density
+    val dotR = 5f * density
+    val w = (paint.measureText(text) + padH * 2).coerceAtLeast(40f * density)
+    val h = boxH + tail + dotR * 2
+    val bmp = Bitmap.createBitmap(w.toInt() + 2, h.toInt() + 2, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val stroke = 2f * density
+    val box = android.graphics.RectF(stroke, stroke, w - stroke, boxH)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    // 꼬리 선
+    p.color = color
+    p.strokeWidth = stroke
+    c.drawLine(w / 2, boxH, w / 2, boxH + tail, p)
+    // 상자: 바탕 + 테두리
+    p.style = Paint.Style.FILL
+    p.color = surface
+    c.drawRoundRect(box, boxH / 2, boxH / 2, p)
+    p.style = Paint.Style.STROKE
+    p.color = color
+    c.drawRoundRect(box, boxH / 2, boxH / 2, p)
+    // 지점 점
+    p.style = Paint.Style.FILL
+    c.drawCircle(w / 2, boxH + tail + dotR, dotR, p)
+    p.color = surface
+    c.drawCircle(w / 2, boxH + tail + dotR, dotR - stroke, p)
+    // 글
+    val fm = paint.fontMetrics
+    c.drawText(text, padH, box.centerY() - (fm.ascent + fm.descent) / 2, paint)
+    return bmp
 }
 
 private fun dot(sizePx: Int, fill: Int, stroke: Int, density: Float): Bitmap {

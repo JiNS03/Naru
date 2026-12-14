@@ -49,6 +49,22 @@ data class LegLine(val kind: Kind, val points: List<Pair<Double, Double>>) {
     enum class Kind { WALK, BUS, SUBWAY }
 }
 
+/**
+ * 지도에 찍을 환승 지점: [order] 번째 환승에서 [place] 에서 [next] 로 갈아탄다.
+ * 다음 탈것을 타는 곳에 찍는다 (걸어서 옮기면 내린 곳과 다를 수 있다).
+ */
+data class TransferMark(
+    val order: Int,
+    val place: String,
+    val next: String,
+    val subway: Boolean,
+    val lat: Double,
+    val lng: Double,
+) {
+    /** 지도 표시 글: "환승 1 · 대전역 → 911" */
+    val label: String get() = "환승 $order · $place → $next"
+}
+
 /** 경로 결과를 화면에 쓰기 좋게 묶은 것 */
 data class PlannedTrip(
     val itinerary: Itinerary,
@@ -127,14 +143,21 @@ class DirectionsRepository(
      * 지금 탈 수 있는 경로를 먼저, 이어서 운행 시간을 무시하고 찾은 경로 모양을 붙인다 (같은 탈것 조합은 한 번만).
      * 밤처럼 운행이 끝나도 "어떻게 가는지"는 보이고, 탈것마다 운행 종료·첫차를 [PlannedTrip.statuses] 로 알려 준다.
      */
-    suspend fun plan(origin: Place, to: Place, now: LocalDateTime, mode: TravelMode = TravelMode.ALL): List<PlannedTrip> {
+    suspend fun plan(
+        origin: Place,
+        to: Place,
+        now: LocalDateTime,
+        mode: TravelMode = TravelMode.ALL,
+        /** 최대 환승 횟수 (사용자 설정). 이보다 많이 갈아타는 경로는 지금 경로·참고 경로 모두에서 빠진다. */
+        maxTransfers: Int = RaptorEngine.MAX_TRANSFERS,
+    ): List<PlannedTrip> {
         val net = network(now) ?: return emptyList()
         val serviceDate = TimetableEngine.serviceDate(now)
         val departSec = TimetableEngine.minuteOfServiceDay(now) * 60 + now.second
         val (live, shapes) = withContext(Dispatchers.Default) {
             // 가장 빠른 경로 + 5분 안에 도착하는 다른 경로들
-            RaptorEngine.planWithAlternatives(net, origin, to, departSec, mode = mode) to
-                RaptorEngine.plan(net, origin, to, departSec, anytime = true, mode = mode)
+            RaptorEngine.planWithAlternatives(net, origin, to, departSec, mode = mode, maxTransfers = maxTransfers) to
+                RaptorEngine.plan(net, origin, to, departSec, anytime = true, mode = mode, maxTransfers = maxTransfers)
         }
         fun combo(it: Itinerary) = it.legs.filterIsInstance<Leg.Ride>().map { r -> r.pattern }
         val liveCombos = live.map(::combo).toSet()
@@ -174,6 +197,24 @@ class DirectionsRepository(
 
     companion object {
         const val ASSET = "directions.json"
+
+        /** 경로의 환승 지점 (두 번째 탈것부터, 타는 정류장·역). 순수 계산. */
+        fun transferMarks(itinerary: Itinerary, net: TransitNetwork): List<TransferMark> =
+            itinerary.legs.filterIsInstance<Leg.Ride>().drop(1).mapIndexed { i, ride ->
+                val pat = net.patterns[ride.pattern]
+                val node = net.nodes[pat.nodes[ride.boardIndex]]
+                TransferMark(
+                    order = i + 1,
+                    place = node.name,
+                    next = when (pat) {
+                        is Pattern.Bus -> "${pat.name}번"
+                        is Pattern.Subway -> "1호선"
+                    },
+                    subway = pat is Pattern.Subway,
+                    lat = node.lat,
+                    lng = node.lng,
+                )
+            }
 
         /**
          * 내장 데이터로 망을 만든다 (안드로이드 API 없음, 테스트에서도 쓴다).
