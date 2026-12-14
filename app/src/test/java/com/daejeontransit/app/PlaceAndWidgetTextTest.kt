@@ -66,6 +66,12 @@ class WidgetTextFitTest {
         assertTrue(WidgetLayout.textWidth(cut, 14f) <= 80f)
     }
 
+    @Test fun `실제로 잰 폭을 넘길 때만 줄인다`() {
+        val tenPerChar: (String) -> Float = { it.length * 10f }
+        assertEquals("서대전네거리역", WidgetLayout.fit("서대전네거리역", 70f, tenPerChar))
+        assertEquals("서대전네거…", WidgetLayout.fit("서대전네거리역", 60f, tenPerChar))
+    }
+
     @Test fun `휴대폰 글자가 크면 더 짧게 줄인다`() {
         val normal = WidgetLayout.fit("파라곤아파트 정류장", 100f, 12f, 1f)
         val big = WidgetLayout.fit("파라곤아파트 정류장", 100f, 12f, 1.3f)

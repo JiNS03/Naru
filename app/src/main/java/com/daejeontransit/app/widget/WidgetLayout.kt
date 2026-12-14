@@ -117,12 +117,16 @@ object WidgetLayout {
         em
     }.toFloat() * sp * fontScale
 
-    /** [widthDp] 안에 들어가게 자르고 '…'을 붙인다. 들어가면 그대로. */
-    fun fit(text: String, widthDp: Float, sp: Float, fontScale: Float = 1f): String {
-        if (widthDp <= 0f || textWidth(text, sp, fontScale) <= widthDp) return text
-        val ellipsis = textWidth("…", sp, fontScale)
+    /** [widthDp] 안에 들어가게 자르고 '…'을 붙인다. 들어가면 그대로. 폭은 추정값([textWidth])으로 잰다. */
+    fun fit(text: String, widthDp: Float, sp: Float, fontScale: Float = 1f): String =
+        fit(text, widthDp) { textWidth(it, sp, fontScale) }
+
+    /** [measure] 로 잰 폭(dp)이 [widthDp] 안에 들어가게 자른다. 위젯은 휴대폰 글꼴로 실제로 잰 값을 넘긴다. */
+    fun fit(text: String, widthDp: Float, measure: (String) -> Float): String {
+        if (widthDp <= 0f || measure(text) <= widthDp) return text
+        val ellipsis = measure("…")
         var end = text.length
-        while (end > 0 && textWidth(text.substring(0, end), sp, fontScale) + ellipsis > widthDp) end--
+        while (end > 0 && measure(text.substring(0, end)) + ellipsis > widthDp) end--
         return if (end <= 0) "…" else text.substring(0, end).trimEnd() + "…"
     }
 }
