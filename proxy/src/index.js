@@ -11,6 +11,9 @@
  *     stopId 5자리: 정류장 표지판 번호(ARS) → getArrInfoByUid
  *     stopId 7자리: 버스정보시스템 정류소ID(BUS_NODE_ID) → getArrInfoByStopID
  * - /routes/{노선ID 8자리}/buses   노선 위 운행 중인 버스 위치 → getBusPosByRtid
+ * - /places?q=...   길찾기 도착지용 장소 이름 검색 → 카카오 로컬 키워드 검색 (대전 범위만)
+ *     검색어는 한글·영문·숫자·공백과 몇몇 기호만, 30자까지. 그 밖은 400 으로 거절한다.
+ *     결과는 이름·주소·분류·좌표만 남기고 길이를 자른다. 카카오 키(KAKAO_REST_KEY)가 없으면 503.
  *
  * 노선 목록과 노선별 정류장 순서는 거의 바뀌지 않아 앱에 내장한다 (tools/bus_network_to_json.py).
  *
@@ -23,6 +26,12 @@ const ROUTE_PATH = /^\/routes\/(\d{8})\/buses$/;
 const CACHE_SECONDS = 30;
 const BUS_CACHE_SECONDS = 15; // 버스 위치는 더 자주 바뀐다
 const NAME_CACHE_SECONDS = 24 * 60 * 60; // 정류장 이름은 거의 안 바뀐다
+const PLACE_CACHE_SECONDS = 24 * 60 * 60; // 장소 검색 결과
+/** 장소 검색어: 한글(자모 포함)·영문·숫자·공백과 . · - ( ) & ' 만, 1~30자. 꺾쇠·따옴표·백슬래시·제어 문자는 받지 않는다. */
+export const PLACE_QUERY = /^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9 .·\-()&']{1,30}$/;
+/** 대전광역시를 감싸는 사각형 (경도·위도). 검색 범위이자 결과 검증용. */
+export const DAEJEON_RECT = { minLng: 127.24, minLat: 36.18, maxLng: 127.56, maxLat: 36.5 };
+const PLACE_MAX = 15;
 // 원본(공공데이터) 서버가 특정 정류장에서 응답하지 않고 멈출 때가 있다. 이만큼 기다리면 끊고 504 를 준다.
 export const UPSTREAM_TIMEOUT_MS = 6000;
 const RATE_LIMIT = { windowMs: 60_000, max: 60 }; // IP당 분당 60회 (격리 단위 best-effort)
@@ -33,7 +42,7 @@ export default {
     const url = new URL(request.url);
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
     const routeMatch = ROUTE_PATH.exec(url.pathname);
-    if (url.pathname !== "/arrivals" && !routeMatch) return json({ error: "not_found" }, 404);
+    if (url.pathname !== "/arrivals" && url.pathname !== "/places" && !routeMatch) return json({ error: "not_found" }, 404);
 
     // 비밀 값을 PowerShell 파이프로 넣으면 끝에 줄바꿈이 붙을 수 있어 앞뒤 공백을 지우고 비교한다.
     const appToken = String(env.APP_TOKEN ?? "").trim();
@@ -45,6 +54,24 @@ export default {
     if (!allow(ip, Date.now())) return json({ error: "rate_limited" }, 429);
 
     const cache = caches.default;
+
+    if (url.pathname === "/places") {
+      const q = normalizePlaceQuery(url.searchParams.get("q"));
+      if (!q) return json({ error: "invalid_query" }, 400);
+      if (!String(env.KAKAO_REST_KEY ?? "").trim()) return json({ error: "places_unavailable" }, 503);
+      const cacheKey = new Request(`https://cache.local/places/${encodeURIComponent(q)}`);
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+      let body;
+      try {
+        body = await fetchPlaces(env, q);
+      } catch (e) {
+        return upstreamError(e);
+      }
+      const res = json(body, 200, { "Cache-Control": `public, max-age=${PLACE_CACHE_SECONDS}` });
+      ctx.waitUntil(cache.put(cacheKey, res.clone()));
+      return res;
+    }
 
     if (routeMatch) {
       const routeId = routeMatch[1];
@@ -124,6 +151,52 @@ export async function fetchArrivals(env, stopId, fetchImpl = fetch) {
   if (!r.ok) throw new Error(`upstream HTTP ${r.status}`);
   const xml = await r.text();
   return { stopId, fetchedAt: Date.now(), ...parseArrivals(xml) };
+}
+
+/** 검색어 앞뒤 공백을 지우고 연속 공백을 하나로. 허용 문자가 아니면 null. */
+export function normalizePlaceQuery(raw) {
+  const q = String(raw ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
+  return PLACE_QUERY.test(q) ? q : null;
+}
+
+/** 카카오 로컬 키워드 검색 (대전 사각형 안). 키는 서버 비밀 값으로만 둔다. */
+export async function fetchPlaces(env, q, fetchImpl = fetch) {
+  const r0 = DAEJEON_RECT;
+  const u = new URL(env.KAKAO_LOCAL_URL || "https://dapi.kakao.com/v2/local/search/keyword.json");
+  u.searchParams.set("query", q);
+  u.searchParams.set("rect", `${r0.minLng},${r0.minLat},${r0.maxLng},${r0.maxLat}`);
+  u.searchParams.set("size", String(PLACE_MAX));
+  const r = await fetchImpl(u.toString(), {
+    headers: { Authorization: `KakaoAK ${String(env.KAKAO_REST_KEY).trim()}` },
+    cf: { cacheTtl: 0 },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
+  if (!r.ok) throw new Error(`upstream HTTP ${r.status}`);
+  return { query: q, places: parsePlaces(await r.json()) };
+}
+
+/** 카카오 응답에서 이름·주소·분류·좌표만 남긴다. 대전 밖이거나 좌표가 이상한 것은 버린다. */
+export function parsePlaces(data) {
+  const docs = Array.isArray(data?.documents) ? data.documents : [];
+  const r0 = DAEJEON_RECT;
+  const clip = (v, n) => String(v ?? "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, n);
+  const out = [];
+  for (const d of docs) {
+    const lng = Number(d?.x);
+    const lat = Number(d?.y);
+    const name = clip(d?.place_name, 60);
+    if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (lat < r0.minLat || lat > r0.maxLat || lng < r0.minLng || lng > r0.maxLng) continue;
+    out.push({
+      name,
+      address: clip(d?.road_address_name || d?.address_name, 80),
+      category: clip(d?.category_group_name, 30),
+      lat: Math.round(lat * 1e6) / 1e6,
+      lng: Math.round(lng * 1e6) / 1e6,
+    });
+    if (out.length >= PLACE_MAX) break;
+  }
+  return out;
 }
 
 /** 정류소정보에서 정류장 이름을 가져온다. 도착 예정 버스가 없을 때만 쓴다. */

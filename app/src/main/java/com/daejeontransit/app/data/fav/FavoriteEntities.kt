@@ -1,5 +1,6 @@
 package com.daejeontransit.app.data.fav
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -23,6 +24,11 @@ data class Favorite(
     val sortOrder: Int = 0,
     val lastTrainAlert: Boolean = false,
     val routeFilter: String = "",
+    /**
+     * 버스 즐겨찾기에서 'OO 방면' 대신 보일 사용자 글 (예: "학교 가는 길"). 비우면 방면을 보여 준다.
+     * DB 2판에서 더했다 (AppDatabase 자동 이전 1→2, 기존 항목은 빈 글).
+     */
+    @ColumnInfo(defaultValue = "") val note: String = "",
 )
 
 /** 즐겨찾기 묶음. 활성 시간대([startMinute]~[endMinute], 하루 분)에 홈과 위젯에 먼저 뜬다. */

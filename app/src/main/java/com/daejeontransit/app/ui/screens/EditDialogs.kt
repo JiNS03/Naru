@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.daejeontransit.app.data.fav.BusFavorites
 import com.daejeontransit.app.data.fav.FavGroup
 import com.daejeontransit.app.data.fav.Favorite
 import com.daejeontransit.app.data.fav.FavoriteType
@@ -59,6 +60,7 @@ fun EditFavoriteSheet(
     var groupId by remember(favorite.id) { mutableStateOf(favorite.groupId) }
     var alert by remember(favorite.id) { mutableStateOf(favorite.lastTrainAlert) }
     var routeFilter by remember(favorite.id) { mutableStateOf(favorite.routeFilter) }
+    var note by remember(favorite.id) { mutableStateOf(favorite.note) }
 
     SmoothBottomSheet(onDismiss = onDismiss) {
         Column(
@@ -83,6 +85,15 @@ fun EditFavoriteSheet(
                 Text("나갈 시간과 막차 알림 계산에 쓰여요", style = MaterialTheme.typography.bodySmall)
             }
             if (favorite.type == FavoriteType.BUS_STOP) {
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.replace("\n", " ").take(BusFavorites.MAX_NOTE) },
+                    label = { Text("방면 대신 보일 글") },
+                    placeholder = { Text("예: 학교 가는 길") },
+                    supportingText = { Text("비우면 'OO 방면'으로 보여요. 같은 버스를 여러 곳에 저장했을 때 구분하기 좋아요.") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 OutlinedTextField(
                     value = routeFilter,
                     onValueChange = { routeFilter = it.take(60) },
@@ -126,6 +137,7 @@ fun EditFavoriteSheet(
                                 groupId = groupId,
                                 lastTrainAlert = alert,
                                 routeFilter = routeFilter.trim(),
+                                note = note.trim(),
                             ),
                         )
                     },

@@ -81,6 +81,9 @@ import com.daejeontransit.app.data.directions.LegLine
 import com.daejeontransit.app.data.directions.Leg
 import com.daejeontransit.app.data.directions.Pattern
 import com.daejeontransit.app.data.directions.Place
+import com.daejeontransit.app.data.directions.PlaceSearch
+import com.daejeontransit.app.ui.components.MapPickDialog
+import androidx.compose.runtime.rememberCoroutineScope
 import com.daejeontransit.app.data.directions.PlannedTrip
 import com.daejeontransit.app.data.fav.FavoriteType
 import com.daejeontransit.app.data.location.freshLocation
@@ -98,7 +101,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
-/** 도착지 후보 (지하철역 또는 버스 정류장) */
+/** 도착지 후보 (지하철역, 버스 정류장, 장소 검색 결과, 지도에서 고른 곳) */
 private data class DestOption(val name: String, val sub: String, val lat: Double, val lng: Double, val node: Int)
 
 /** 출발·도착 중 지금 고르고 있는 칸 */
@@ -106,6 +109,13 @@ private enum class Field { ORIGIN, DEST }
 
 /** "지금 위치"를 출발·도착 후보로 쓸 때의 노드 번호 (망에 없는 지점) */
 private const val CURRENT_NODE = -1
+
+/** 장소 검색·지도에서 고른 곳 (망에 없는 지점, 좌표로 걸어서 가까운 정류장·역을 찾는다) */
+private const val PLACE_NODE = -2
+
+/** 지도를 처음 열 위치: 대전시청 */
+private const val CITY_HALL_LAT = 36.3504
+private const val CITY_HALL_LNG = 127.3845
 
 /**
  * 앱 안 길찾기: 출발지(기본은 지금 위치)에서 도착지까지 버스·지하철 경로 후보를 보여 준다.
@@ -117,6 +127,9 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
     val app = context.transitApp
     var query by rememberSaveable { mutableStateOf("") }
     var options by remember { mutableStateOf(emptyList<DestOption>()) }
+    var placeOptions by remember { mutableStateOf(emptyList<DestOption>()) }
+    var placeNote by remember { mutableStateOf<String?>(null) }
+    var mapPickFor by remember { mutableStateOf<Field?>(null) }
     var favOptions by remember { mutableStateOf(emptyList<DestOption>()) }
     /** null 이면 지금 위치 */
     var originPick by remember { mutableStateOf<DestOption?>(null) }
@@ -139,6 +152,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
     var ready by remember { mutableStateOf<Boolean?>(null) }
     var locateTick by remember { mutableStateOf(0) }
     val favorites by app.favorites.favorites.collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         hasPermission = result.values.any { it } || hasCoarseLocation(context)
@@ -201,18 +215,37 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
         options = stationHits + stopHits
     }
 
+    // 장소 이름 검색 (가게·건물·학교 등). 입력이 멈추고 0.5초 뒤, 검색어만 프록시로 보낸다.
+    LaunchedEffect(query) {
+        placeOptions = emptyList()
+        placeNote = null
+        if (PlaceSearch.normalize(query) == null) return@LaunchedEffect
+        delay(500)
+        app.bus.places(query)
+            .onSuccess { hits ->
+                placeOptions = hits.map { h ->
+                    DestOption(h.name, listOf(h.category, h.address).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { "장소" }, h.lat, h.lng, PLACE_NODE)
+                }
+            }
+            .onFailure { placeNote = "장소 검색을 지금 쓸 수 없어요. 역·정류장으로 찾거나 지도에서 골라 주세요." }
+    }
+
     // 실제 출발·도착 지점. "지금 위치"는 받은 좌표로 바꿔 넣는다.
     val from: DestOption? = originPick ?: currentOption()
     val to: DestOption? = dest?.let { if (it.node == CURRENT_NODE) currentOption() else it }
 
     // 출발·도착이 정해지면 경로를 계산한다. 지금 위치는 30m 정도 움직였을 때만 다시 계산한다.
     fun keyOf(o: DestOption?): String? = o?.let {
-        if (it.node == CURRENT_NODE) "cur:${(it.lat * 3000).toInt()},${(it.lng * 3000).toInt()}" else "n:${it.node}"
+        when {
+            it.node == CURRENT_NODE -> "cur:${(it.lat * 3000).toInt()},${(it.lng * 3000).toInt()}"
+            it.node < 0 -> "p:${it.lat},${it.lng}"
+            else -> "n:${it.node}"
+        }
     }
     LaunchedEffect(keyOf(from), keyOf(to), mode) {
         val o = from ?: return@LaunchedEffect
         val d = to ?: return@LaunchedEffect
-        if (o.node != CURRENT_NODE && o.node == d.node) { trips = emptyList(); return@LaunchedEffect }
+        if (o.node >= 0 && o.node == d.node) { trips = emptyList(); return@LaunchedEffect }
         planning = true
         selected = null
         preview = 0
@@ -238,6 +271,26 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
         query = ""
         trips = null
         editing = if (wasOrigin && dest == null) Field.DEST else null
+    }
+
+    mapPickFor?.let { field ->
+        val start = (if (field == Field.ORIGIN) originPick else dest)?.takeIf { it.node != CURRENT_NODE }
+            ?.let { it.lat to it.lng } ?: myLoc ?: (CITY_HALL_LAT to CITY_HALL_LNG)
+        MapPickDialog(
+            startLat = start.first,
+            startLng = start.second,
+            title = if (field == Field.ORIGIN) "출발할 곳 고르기" else "도착할 곳 고르기",
+            onDismiss = { mapPickFor = null },
+            onPick = { lat, lng ->
+                mapPickFor = null
+                scope.launch {
+                    // 가까운 정류장 이름을 붙여 어디인지 알아보기 쉽게 한다.
+                    val near = app.busNetwork.nearby(lat, lng, 500.0).firstOrNull()
+                    editing = field
+                    pick(DestOption("지도에서 고른 곳", near?.let { "${it.first.name} 근처" } ?: "지도에서 고른 위치", lat, lng, PLACE_NODE))
+                }
+            },
+        )
     }
 
     val sel = selected?.let { trips?.getOrNull(it) }
@@ -284,7 +337,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                         ThinDivider()
                         EndpointRow(
                             label = "도착",
-                            value = dest?.name ?: "도착할 역이나 정류장",
+                            value = dest?.name ?: "도착할 곳",
                             sub = dest?.sub,
                             active = editing == Field.DEST,
                             placeholder = dest == null,
@@ -328,7 +381,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     trailingIcon = {
                         if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, contentDescription = "검색어 지우기") }
                     },
-                    placeholder = { Text(if (editing == Field.ORIGIN) "출발할 역이나 정류장" else "도착할 역이나 정류장") },
+                    placeholder = { Text(if (editing == Field.ORIGIN) "출발할 곳 (장소·역·정류장)" else "도착할 곳 (장소·역·정류장)") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
@@ -341,10 +394,31 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     }
                 }
             }
+            if (BuildConfig.KAKAO_NATIVE_APP_KEY.isNotBlank()) {
+                item {
+                    OptionRow(DestOption("지도에서 고르기", "지도를 움직여 원하는 곳을 찍어요", 0.0, 0.0, PLACE_NODE)) {
+                        mapPickFor = editing
+                    }
+                }
+            }
             val list = if (query.isBlank()) favOptions else options
             if (query.isBlank() && list.isNotEmpty()) item { SectionLabel("즐겨찾기 정류장") }
-            if (query.isNotBlank() && list.isEmpty()) item { Text("맞는 역이나 정류장이 없어요.", color = TransitColors.SubInk) }
+            if (query.isNotBlank() && list.isEmpty() && placeOptions.isEmpty()) {
+                item { Text("맞는 역이나 정류장이 없어요. 장소 이름으로도 찾아봐요.", color = TransitColors.SubInk) }
+            }
+            if (query.isNotBlank() && list.isNotEmpty()) item { SectionLabel("역·정류장") }
             items(list, key = { "${editing}-${it.node}" }) { o -> OptionRow(o) { pick(o) } }
+            if (query.isNotBlank() && placeOptions.isNotEmpty()) {
+                item { SectionLabel("장소") }
+                items(placeOptions, key = { "${editing}-place-${it.name}-${it.lat}-${it.lng}" }) { o -> OptionRow(o) { pick(o) } }
+                item {
+                    Text(
+                        "장소는 카카오 장소 검색으로 찾아요. 검색어만 보내고 내 위치는 보내지 않아요.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            placeNote?.let { item { Text(it, style = MaterialTheme.typography.bodySmall, color = TransitColors.SubInk) } }
         } else {
             when {
                 from == null -> item { Text("출발 위치를 찾는 중…", color = TransitColors.SubInk) }

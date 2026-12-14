@@ -21,6 +21,29 @@ enum class WidgetKind(val label: String) { ALL("모두"), SUBWAY("지하철만")
 /** 위젯 글자색. 배경을 투명하게 하면 배경화면에 따라 골라야 읽힌다. */
 enum class WidgetTextTone(val label: String) { AUTO("자동"), LIGHT("밝은 글자"), DARK("어두운 글자") }
 
+/** 위젯 바탕색. 자동은 휴대폰 다크 모드를 따른다. 화이트·다크는 휴대폰 설정과 상관없이 고정. */
+enum class WidgetTheme(val label: String) { AUTO("시스템 따라"), LIGHT("화이트"), DARK("다크") }
+
+/**
+ * 위젯 색 고르기 (순수 계산, 단위 테스트 있음).
+ * 바탕은 [theme] 을, 글자는 [tone] 이 자동이면 바탕을 따르고 아니면 고른 대로.
+ */
+object WidgetColorRule {
+    /** 바탕에 어두운 팔레트를 쓸지. [night] 는 휴대폰이 다크 모드인지. */
+    fun darkBackground(theme: WidgetTheme, night: Boolean): Boolean = when (theme) {
+        WidgetTheme.AUTO -> night
+        WidgetTheme.LIGHT -> false
+        WidgetTheme.DARK -> true
+    }
+
+    /** 글자에 어두운 팔레트의 글자색(밝은 글자)을 쓸지. */
+    fun lightText(theme: WidgetTheme, tone: WidgetTextTone, night: Boolean): Boolean = when (tone) {
+        WidgetTextTone.AUTO -> darkBackground(theme, night)
+        WidgetTextTone.LIGHT -> true
+        WidgetTextTone.DARK -> false
+    }
+}
+
 /**
  * 위젯 하나의 설정. 위젯마다 따로 저장한다 (Glance 위젯 상태 = 위젯별 Preferences).
  * 휴대폰 안에만 저장되고, 즐겨찾기 ID만 들고 있다.
@@ -39,6 +62,7 @@ data class WidgetConfig(
     val textTone: WidgetTextTone = WidgetTextTone.AUTO,
     /** 이 위젯에 보일 최대 개수. 0 이면 자동(크기에 맞춰, [WidgetLayout] 표 참고) */
     val maxItems: Int = 0,
+    val theme: WidgetTheme = WidgetTheme.AUTO,
 ) {
     /** 설정에 맞는 즐겨찾기를 보여 줄 순서대로 고른다. [all] 은 즐겨찾기 화면 순서. */
     fun select(all: List<Favorite>): List<Favorite> {
@@ -81,6 +105,7 @@ data class WidgetConfig(
         p[BG_OPACITY] = bgOpacity.coerceIn(0, 100)
         p[TEXT_TONE] = textTone.name
         p[MAX_ITEMS] = maxItems.coerceIn(0, MAX_ROWS)
+        p[THEME] = theme.name
     }
 
     companion object {
@@ -97,6 +122,7 @@ data class WidgetConfig(
         private val BG_OPACITY = intPreferencesKey("widget_bg_opacity")
         private val TEXT_TONE = stringPreferencesKey("widget_text_tone")
         private val MAX_ITEMS = intPreferencesKey("widget_max_items")
+        private val THEME = stringPreferencesKey("widget_theme")
 
         /** 저장된 값이 깨졌거나 없으면 기본값으로 읽는다. */
         fun read(p: Preferences): WidgetConfig = WidgetConfig(
@@ -109,6 +135,7 @@ data class WidgetConfig(
             bgOpacity = (p[BG_OPACITY] ?: 100).coerceIn(0, 100),
             textTone = p[TEXT_TONE]?.let { runCatching { WidgetTextTone.valueOf(it) }.getOrNull() } ?: WidgetTextTone.AUTO,
             maxItems = (p[MAX_ITEMS] ?: 0).coerceIn(0, MAX_ROWS),
+            theme = p[THEME]?.let { runCatching { WidgetTheme.valueOf(it) }.getOrNull() } ?: WidgetTheme.AUTO,
         )
 
         /** 위젯 한 개에 보이는 최대 줄 수 (가장 큰 크기 기준) */

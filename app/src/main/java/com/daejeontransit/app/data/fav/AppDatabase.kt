@@ -1,6 +1,7 @@
 package com.daejeontransit.app.data.fav
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -12,7 +13,13 @@ class Converters {
     @TypeConverter fun toType(s: String): FavoriteType = FavoriteType.valueOf(s)
 }
 
-@Database(entities = [Favorite::class, FavGroup::class], version = 1, exportSchema = true)
+/** 2판: favorites.note 추가 (자동 이전, 기존 즐겨찾기는 그대로 남는다) */
+@Database(
+    entities = [Favorite::class, FavGroup::class],
+    version = 2,
+    exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun favoriteDao(): FavoriteDao

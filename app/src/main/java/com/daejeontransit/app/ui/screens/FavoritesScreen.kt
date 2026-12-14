@@ -379,15 +379,22 @@ private fun BusFavoriteCard(fav: Favorite, state: BusState?, editMode: Boolean, 
     TransitCard(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "그룹 옮기기") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             KindBadge(if (routes.isEmpty()) BadgeKind.STOP else BadgeKind.ROUTE)
-            val (routeLabel, stopLabel) = BusFavorites.labels(fav, null)
+            val (routeLabel, _) = BusFavorites.labels(fav, null)
+            // 방향(사용자 글 또는 'OO 방면')은 번호 아래 작게. 도착 정보가 오기 전에는 사용자 글만.
+            val headDestination = state?.data?.arrivals.orEmpty().firstOrNull { it.matchesRouteFilter(routes) }?.destination
             if (routes.size == 1 && routeLabel != null) {
-                // 노선 즐겨찾기: "608" 크게, 정류장 이름은 아래
+                // 노선 즐겨찾기: "608" 크게, 방향은 아래 작게, 정류장 이름은 도착 줄 제목으로
                 Column(Modifier.weight(1f)) {
                     Text(routeLabel, style = MaterialTheme.typography.titleLarge, color = TransitColors.Primary, fontWeight = FontWeight.Bold)
-                    Text(stopLabel, style = MaterialTheme.typography.bodySmall)
+                    BusFavorites.directionLabel(fav, headDestination)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
                 }
             } else {
-                Text(fav.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text(fav.title, style = MaterialTheme.typography.titleMedium)
+                    fav.note.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
             }
             Text(
                 if (editMode) "편집" else if (state?.loading == true) "갱신 중" else "실시간",
@@ -405,16 +412,16 @@ private fun BusFavoriteCard(fav: Favorite, state: BusState?, editMode: Boolean, 
             arrivals.isNotEmpty() -> arrivals.forEachIndexed { i, a ->
                 if (i > 0) ThinDivider()
                 val t = clock.text(a, data?.fetchedAt)
-                // 노선 하나만 고른 즐겨찾기는 제목에 노선 번호가 있으니 줄에는 방면만 쓴다.
+                // 노선 하나만 고른 즐겨찾기는 위에 노선 번호·방향이 있으니 줄 제목은 정류장 이름.
                 val single = routes.size == 1
                 ArrivalRow(
-                    title = if (single) a.destination?.let { "$it 방면" } ?: a.routeNo else a.routeNo,
+                    title = if (single) BusFavorites.labels(fav, a.routeNo).second else a.routeNo,
                     subtitle = if (single) null else a.destination?.let { "$it 방면" },
                     big = t.big,
                     // 차고지 대기 중이면 남은 정류장 대신 "차고지 대기 · 배차 간격 기준 예상"
                     small = if (a.isWaitingAtGarage) t.note else a.stopsAway?.let { "${it}정거장 전" },
                     urgent = t.urgent,
-                    titleColor = TransitColors.Primary,
+                    titleColor = if (single) TransitColors.Ink else TransitColors.Primary,
                     lowFloor = LocalContext.current.transitApp.vehicles.isLowFloor(a.carNo),
                     spoken = listOfNotNull(
                         "${a.routeNo}번 버스",

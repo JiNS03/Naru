@@ -40,6 +40,7 @@ data class WidgetState(
     val bgOpacity: Int = 100,
     val textTone: WidgetTextTone = WidgetTextTone.AUTO,
     val maxItems: Int = 0,
+    val theme: WidgetTheme = WidgetTheme.AUTO,
     val rows: List<WidgetRow>,
     /** 즐겨찾기가 하나도 없는지 (안내 문구를 다르게) */
     val noFavorites: Boolean,
@@ -49,11 +50,11 @@ data class WidgetState(
 
 /** 위젯에 그릴 내용을 계산한다. 지하철은 시간표로, 버스는 마지막으로 받은 도착 정보로. */
 object WidgetData {
-    /** 버스 도착 정보를 이보다 오래 쓰지 않는다. 그 사이에는 받은 시각부터 지난 시간만큼 줄여 보여 준다. */
-    const val BUS_REUSE_MS = 5 * 60_000L
-
-    /** 이보다 오래된 버스 정보는 숫자를 세지 않는다 (위젯을 1분마다 다시 그리지 않게). */
-    private const val BUS_COUNTDOWN_MS = 10 * 60_000L
+    /**
+     * 버스 도착 정보를 이보다 오래 쓰지 않는다. 그 사이에는 받은 시각부터 지난 시간만큼 줄여 보여 준다.
+     * 예전 5분은 버스가 실제로 오가는 것에 비해 너무 늦게 바뀌었다. 프록시가 30초 캐시를 하므로 2분이면 부담이 적다.
+     */
+    const val BUS_REUSE_MS = 2 * 60_000L
 
     suspend fun load(context: Context, config: WidgetConfig, maxRows: Int = WidgetConfig.MAX_ROWS): WidgetState {
         val app = context.transitApp
@@ -97,6 +98,7 @@ object WidgetData {
             bgOpacity = config.bgOpacity,
             textTone = config.textTone,
             maxItems = config.maxItems,
+            theme = config.theme,
             rows = rows,
             noFavorites = all.isEmpty(),
             nextChange = nextChange,
@@ -166,12 +168,16 @@ object WidgetData {
             val sec = arr.seconds ?: arr.minutes?.times(60) ?: return@let null
             ((sec - elapsedMs / 1000) / 60).toInt().coerceAtLeast(0)
         }
-        val counting = remain != null && remain in 1..30 && elapsedMs < BUS_COUNTDOWN_MS
+        // 버스 줄이 있으면 화면이 켜져 있는 동안 1분마다 다시 그린다. 2분이 지나면 그때 새로 받는다.
+        // (알람은 화면이 꺼져 있으면 깨우지 않는다. 켜면 바로 맞춰진다.)
+        val counting = true
         // 버스 번호를 크게, 정류장 이름을 아래에. 위젯은 글자가 많으면 복잡해서 'OO 방면'은 쓰지 않는다.
         val (routeLabel, stopLabel) = BusFavorites.labels(fav, a?.routeNo)
+        // 사용자가 적은 글(예: "학교 가는 길")이 있으면 정류장 이름 대신. 같은 버스를 여러 곳에 저장했을 때 구분된다.
+        val note = fav.note.trim().ifBlank { null }
         val row = WidgetRow(
             title = routeLabel ?: stopLabel,
-            subtitle = if (routeLabel != null) stopLabel else "버스",
+            subtitle = note ?: if (routeLabel != null) stopLabel else "버스",
             big = waiting?.removeSuffix(" 출발") ?: remain?.let { if (it <= 0) "곧" else "${it}분" } ?: "-",
             small = when {
                 waiting != null -> "차고지 대기"

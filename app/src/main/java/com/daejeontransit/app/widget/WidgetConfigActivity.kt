@@ -241,13 +241,14 @@ private fun WidgetConfigScreen(
     var bgOpacity by remember { mutableStateOf(initial.bgOpacity) }
     var textTone by remember { mutableStateOf(initial.textTone) }
     var maxItems by remember { mutableStateOf(initial.maxItems) }
+    var theme by remember { mutableStateOf(initial.theme) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(groups, source) {
         if (source == WidgetSource.GROUP && groupId == null) groupId = groups.firstOrNull()?.id
     }
 
-    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, bgOpacity, textTone, maxItems)
+    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, bgOpacity, textTone, maxItems, theme)
     val preview = config.select(favorites)
     val canSave = loaded && when (source) {
         WidgetSource.GROUP -> groupId != null
@@ -331,6 +332,15 @@ private fun WidgetConfigScreen(
                     Switch(checked = showTime, onCheckedChange = { showTime = it })
                 }
             }
+            item { Label("위젯 색") }
+            item {
+                Segmented(WidgetTheme.entries.map { it to it.label }, theme, onSelect = { theme = it })
+                Text(
+                    "화이트·다크는 휴대폰 다크 모드와 상관없이 그 색으로 고정돼요.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
             item { Label("배경 진하기 · ${if (bgOpacity == 0) "배경 없음" else if (bgOpacity == 100) "불투명" else "$bgOpacity%"}") }
             item {
                 Slider(
@@ -373,7 +383,7 @@ private fun WidgetConfigScreen(
             item { Label("미리보기") }
             item {
                 val shown = (sizeCapacity ?: 3).let { cap -> if (maxItems > 0) minOf(cap, maxItems) else cap }
-                WidgetPreview(config.header(groups), preview.take(shown.coerceAtMost(4)).map { it.title }, bgOpacity, textTone, showTime)
+                WidgetPreview(config.header(groups), preview.take(shown.coerceAtMost(4)).map { it.title }, bgOpacity, textTone, showTime, theme)
             }
             item {
                 Text(
@@ -422,19 +432,14 @@ private fun Label(text: String) {
 
 /** 위젯 모양 미리보기. 배경화면 대신 밝은·어두운 줄무늬 위에 그려 투명도와 글자색을 확인한다. */
 @Composable
-private fun WidgetPreview(header: String, titles: List<String>, bgOpacity: Int, tone: WidgetTextTone, showTime: Boolean) {
-    val darkSystem = isSystemInDarkTheme()
-    val palette = if (darkSystem) com.daejeontransit.app.ui.theme.DarkTransitPalette else com.daejeontransit.app.ui.theme.LightTransitPalette
-    val ink = when (tone) {
-        WidgetTextTone.AUTO -> palette.ink
-        WidgetTextTone.DARK -> com.daejeontransit.app.ui.theme.LightTransitPalette.ink
-        WidgetTextTone.LIGHT -> com.daejeontransit.app.ui.theme.DarkTransitPalette.ink
-    }
-    val sub = when (tone) {
-        WidgetTextTone.AUTO -> palette.subInk
-        WidgetTextTone.DARK -> com.daejeontransit.app.ui.theme.LightTransitPalette.subInk
-        WidgetTextTone.LIGHT -> com.daejeontransit.app.ui.theme.DarkTransitPalette.subInk
-    }
+private fun WidgetPreview(header: String, titles: List<String>, bgOpacity: Int, tone: WidgetTextTone, showTime: Boolean, theme: WidgetTheme) {
+    val night = isSystemInDarkTheme()
+    val light = com.daejeontransit.app.ui.theme.LightTransitPalette
+    val dark = com.daejeontransit.app.ui.theme.DarkTransitPalette
+    val palette = if (WidgetColorRule.darkBackground(theme, night)) dark else light
+    val textPalette = if (WidgetColorRule.lightText(theme, tone, night)) dark else light
+    val ink = textPalette.ink
+    val sub = textPalette.subInk
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(Brush.horizontalGradient(listOf(Color(0xFF2E3A59), Color(0xFF7FA7D9), Color(0xFFF1E3C8))))

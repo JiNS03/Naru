@@ -1,6 +1,9 @@
 package com.daejeontransit.app.ui.screens
 
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.Box
 import com.daejeontransit.app.ui.components.LowFloorBadge
 import com.daejeontransit.app.data.bus.busErrorText
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -58,7 +61,13 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StopScreen(stopId: String, onBack: () -> Unit, onOpenRoute: (routeId: String) -> Unit = {}) {
+fun StopScreen(
+    stopId: String,
+    onBack: () -> Unit,
+    onOpenRoute: (routeId: String) -> Unit = {},
+    /** 노선 화면에서 들어왔으면 그 노선ID. 위 별표가 '이 노선만 / 정류장 전체'를 고르게 하고, 그 노선을 맨 위에 둔다. */
+    focusRoute: String? = null,
+) {
     val app = LocalContext.current.transitApp
     val scope = rememberCoroutineScope()
     rememberNow() // 매초 다시 그려 "N초 전 갱신"을 맞춘다
@@ -69,6 +78,10 @@ fun StopScreen(stopId: String, onBack: () -> Unit, onOpenRoute: (routeId: String
     // 같은 정류장이 5자리·7자리 어느 쪽으로 저장됐든 찾는다.
     val stopIds = setOfNotNull(stopId, data?.arsId, data?.busNodeId)
     val fav = BusFavorites.stop(favorites, stopIds)
+    val focusFav = focusRoute?.let { BusFavorites.routeAtStop(favorites, stopIds, it) }
+    var focusName by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(focusRoute) { focusName = focusRoute?.let { app.busNetwork.route(it)?.displayName } }
+    var starMenu by remember { mutableStateOf(false) }
 
     suspend fun load(force: Boolean) {
         loading = true
@@ -93,17 +106,43 @@ fun StopScreen(stopId: String, onBack: () -> Unit, onOpenRoute: (routeId: String
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "뒤로", tint = Color.White) }
                 Row(Modifier.weight(1f)) {}
-                StarButton(
-                    starred = fav != null,
-                    onToggle = {
-                        scope.launch {
-                            if (fav != null) app.favorites.remove(fav)
-                            else app.favorites.add(Favorite(type = FavoriteType.BUS_STOP, placeKey = stopId, title = data?.stopName ?: "정류장 $stopId"))
-                            WidgetUpdater.updateNow(app)
-                        }
-                    },
-                    offTint = Color.White,
-                )
+                fun toggleStop() = scope.launch {
+                    if (fav != null) app.favorites.remove(fav)
+                    else app.favorites.add(Favorite(type = FavoriteType.BUS_STOP, placeKey = stopId, title = data?.stopName ?: "정류장 $stopId"))
+                    WidgetUpdater.updateNow(app)
+                }
+                fun toggleFocus() = scope.launch {
+                    val rid = focusRoute ?: return@launch
+                    if (focusFav != null) app.favorites.remove(focusFav)
+                    else app.favorites.add(
+                        BusFavorites.newRouteAtStop(
+                            stopId = data?.arsId ?: stopId,
+                            stopName = data?.stopName ?: "정류장 $stopId",
+                            routeName = focusName ?: data?.arrivals?.firstOrNull { it.routeId == rid }?.routeNo ?: rid,
+                            routeId = rid,
+                        ),
+                    )
+                    WidgetUpdater.updateNow(app)
+                }
+                Box {
+                    StarButton(
+                        starred = fav != null || focusFav != null,
+                        // 노선에서 들어왔으면 '이 노선만'과 '정류장 전체' 중에 고른다 (예전에는 늘 정류장 전체가 저장됐다).
+                        onToggle = { if (focusRoute != null) starMenu = true else toggleStop() },
+                        offTint = Color.White,
+                    )
+                    DropdownMenu(expanded = starMenu, onDismissRequest = { starMenu = false }) {
+                        val rn = focusName ?: "이 노선"
+                        DropdownMenuItem(
+                            text = { Text(if (focusFav != null) "${rn}번 즐겨찾기 해제" else "${rn}번만 즐겨찾기") },
+                            onClick = { starMenu = false; toggleFocus() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (fav != null) "정류장 전체 즐겨찾기 해제" else "이 정류장 모든 버스 즐겨찾기") },
+                            onClick = { starMenu = false; toggleStop() },
+                        )
+                    }
+                }
             }
             Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -149,7 +188,8 @@ fun StopScreen(stopId: String, onBack: () -> Unit, onOpenRoute: (routeId: String
                     }
                 }
             }
-            items(data?.arrivals.orEmpty().sortedForDisplay()) { a ->
+            // 노선에서 들어왔으면 그 노선을 맨 위에
+            items(data?.arrivals.orEmpty().sortedForDisplay().sortedBy { if (focusRoute != null && it.routeId == focusRoute) 0 else 1 }) { a ->
                 val t = clock.text(a, data?.fetchedAt)
                 val lowFloor = app.vehicles.isLowFloor(a.carNo)
                 val spoken = listOfNotNull(
@@ -163,14 +203,19 @@ fun StopScreen(stopId: String, onBack: () -> Unit, onOpenRoute: (routeId: String
                 ).joinToString(", ")
                 Row(
                     Modifier.fillMaxWidth()
+                        .then(if (focusRoute != null && a.routeId == focusRoute) Modifier.background(TransitColors.PrimarySoft) else Modifier)
                         .then(if (a.routeId != null) Modifier.clickable(onClickLabel = "노선 보기") { onOpenRoute(a.routeId) } else Modifier)
                         .semantics(mergeDescendants = true) { contentDescription = spoken }
                         .padding(vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(a.routeNo, color = TransitColors.Primary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                a.routeNo, color = TransitColors.Primary, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
                             if (lowFloor) LowFloorBadge()
                         }
                         val sub = listOfNotNull(a.routeType, a.destination?.let { "$it 방면" }).joinToString(" · ")

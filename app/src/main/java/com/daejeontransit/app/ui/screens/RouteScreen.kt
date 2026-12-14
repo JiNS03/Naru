@@ -261,8 +261,14 @@ private fun StopLine(
                     color = TransitColors.Ink,
                 )
                 val sub = listOfNotNull(stop.ars, if (hasBus) "버스 있음" else null, note.ifEmpty { null }).joinToString(" · ")
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (sub.isNotEmpty()) {
+                        Text(
+                            sub, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
                     if (lowFloor) LowFloorBadge()
                 }
             }
