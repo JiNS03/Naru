@@ -2,5 +2,11 @@
     <string name="app_name">나루</string>
     <string name="widget_label">나루 즐겨찾기</string>
     <string name="widget_description">다음 도착과 나갈 시간을 보여 줘요</string>
+    <!-- 위젯 고르기 창 미리보기용 예시 (실제 정보 아님) -->
+    <string name="widget_preview_title">즐겨찾기 (예시)</string>
+    <string name="widget_preview_bus">608 정류장</string>
+    <string name="widget_preview_bus_time">3분</string>
+    <string name="widget_preview_subway">1호선 역</string>
+    <string name="widget_preview_subway_time">5분</string>
     <string name="channel_last_train">막차 알림</string>
 </resources>

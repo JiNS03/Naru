@@ -209,18 +209,18 @@ class WidgetConfigActivity : ComponentActivity() {
     }.getOrNull()
 
     /**
-     * 이 위젯을 [current] 로 저장하고, 다음 화면([next])을 보일 위젯을 홈 화면에 추가해 달라고 런처에 요청한다.
-     * 새 위젯은 놓이는 순간 [WidgetPending] 의 설정을 가져간다. 사용자가 그 위젯을 이 위젯 위로 끌어다 놓으면
-     * 삼성 홈의 '위젯 스택'이 되어 옆으로 밀어 넘겨 본다.
+     * 이 위젯을 [current] 로 저장하고, 다음 화면([next]) 설정을 잠깐(5분) 맡겨 둔다.
+     * 사용자가 이 위젯을 길게 눌러 '스택 만들기' → 나루를 고르면 같은 크기의 새 위젯이 겹쳐지고, 새 위젯 설정 화면이
+     * 맡겨 둔 설정으로 채워져 열린다 (적용만 누르면 된다). 위젯 목록에서 따로 놓아도 같다.
+     * (예전엔 '홈 화면에 추가' 요청을 썼는데 늘 2x2로 놓여서 크기가 다른 위젯과는 스택이 되지 않았다.)
      */
     private fun addNextScreen(widgetId: Int, current: WidgetConfig, next: WidgetConfig) {
         WidgetPending.put(this, next)
-        val requested = runCatching {
-            val am = AppWidgetManager.getInstance(this)
-            am.isRequestPinAppWidgetSupported &&
-                am.requestPinAppWidget(android.content.ComponentName(this, TransitWidgetReceiver::class.java), null, null)
-        }.getOrDefault(false)
-        if (!requested) android.widget.Toast.makeText(this, "이 홈 화면은 위젯 추가 요청을 지원하지 않아요. 위젯 목록에서 나루 위젯을 하나 더 놓아 주세요.", android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(
+            this,
+            "이 위젯을 길게 눌러 '스택 만들기' → 나루를 고르면 ${next.screen}번째 화면이 들어가요",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
         save(widgetId, current)
     }
 
@@ -451,10 +451,11 @@ private fun WidgetConfigScreen(
                             onClick = { onAddNext(config, config.copy(screen = screen + 1)) },
                             enabled = canSave,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        ) { Text("적용하고 ${screen + 1}번째 화면 위젯 추가") }
+                        ) { Text("적용하고 ${screen + 1}번째 화면 준비") }
                         Text(
-                            "홈 화면에 다음 화면 위젯이 하나 더 생겨요. 새 위젯을 길게 눌러 이 위젯 위로 끌어다 놓으면 " +
-                                "겹쳐져서(위젯 스택) 옆으로 밀어 넘겨 볼 수 있어요.",
+                            "적용한 뒤 홈 화면에서 이 위젯을 길게 눌러 '스택 만들기' → '나루'를 고르세요. " +
+                                "같은 크기로 겹쳐지고 ${screen + 1}번째 화면이 미리 채워진 설정이 열려요. '위젯에 적용'만 누르면 " +
+                                "옆으로 밀어 넘겨 볼 수 있어요. (5분 안에 해 주세요)",
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 6.dp),
                         )

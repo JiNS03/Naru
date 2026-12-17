@@ -239,12 +239,9 @@ private fun ListCell(row: WidgetRow, c: WColors, plan: WidgetLayout.Plan, m: Tex
     val rightMax = plan.cellWidth * 0.55f
     val big = m.fit(row.big, rightMax, 18 * s)
     val small = m.fit(row.small, rightMax, 11 * s)
-    val next = row.next?.takeIf { plan.showNext }?.let { m.fit(it, rightMax, 11 * s) }
-    val rightW = maxOf(
-        m.w(big, 18 * s),
-        m.w(small, 11 * s),
-        next?.let { m.w(it, 11 * s) } ?: 0f,
-    )
+    // '다음 도착'은 이름·숫자 아래 따로 한 줄(오른쪽 정렬)이라 이름 폭을 줄이지 않는다
+    val next = row.next?.takeIf { plan.showNext }?.let { m.fit(it, plan.cellWidth, 11 * s) }
+    val rightW = maxOf(m.w(big, 18 * s), m.w(small, 11 * s))
     val leftW = plan.cellWidth - rightW - 10f
     if (plan.compact) {
         // 한 줄: "608 파라곤아파트 ...... 3분" (작은 글은 빼고 이름 · 숫자만)
@@ -262,15 +259,21 @@ private fun ListCell(row: WidgetRow, c: WColors, plan: WidgetLayout.Plan, m: Tex
         }
         return
     }
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(GlanceModifier.defaultWeight()) {
-            Text(m.fit(row.title, leftW, 14 * s), style = TextStyle(color = c.ink, fontSize = (14 * s).sp, fontWeight = FontWeight.Bold), maxLines = 1)
-            Text(m.fit(row.subtitle, leftW, 12 * s), style = TextStyle(color = c.sub, fontSize = (12 * s).sp), maxLines = 1)
+    Column(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(GlanceModifier.defaultWeight()) {
+                Text(m.fit(row.title, leftW, 14 * s), style = TextStyle(color = c.ink, fontSize = (14 * s).sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                Text(m.fit(row.subtitle, leftW, 12 * s), style = TextStyle(color = c.sub, fontSize = (12 * s).sp), maxLines = 1)
+            }
+            Column(GlanceModifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
+                Text(big, style = TextStyle(color = if (row.urgent) c.urgent else c.ink, fontSize = (18 * s).sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                Text(small, style = TextStyle(color = c.sub, fontSize = (11 * s).sp), maxLines = 1)
+            }
         }
-        Column(GlanceModifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
-            Text(big, style = TextStyle(color = if (row.urgent) c.urgent else c.ink, fontSize = (18 * s).sp, fontWeight = FontWeight.Bold), maxLines = 1)
-            Text(small, style = TextStyle(color = c.sub, fontSize = (11 * s).sp), maxLines = 1)
-            next?.let { Text(it, style = TextStyle(color = c.sub, fontSize = (11 * s).sp), maxLines = 1) }
+        next?.let {
+            Row(GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                Text(it, style = TextStyle(color = c.sub, fontSize = (11 * s).sp), maxLines = 1)
+            }
         }
     }
 }
