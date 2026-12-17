@@ -258,13 +258,10 @@ fun SettingsScreen() {
 @Composable
 private fun ProblemReportCard() {
     val context = LocalContext.current
-    val app = context.transitApp
     var note by remember { mutableStateOf("") }
-    var includeCrash by remember { mutableStateOf(true) }
     var preview by remember { mutableStateOf(false) }
-    val crash = remember(preview) { app.crashes.read() }
     val info = remember { ProblemReport.appInfo(context) }
-    val text = ProblemReport.reportText(note, info, crash?.takeIf { includeCrash })
+    val text = ProblemReport.reportText(note, info)
     OutlinedTextField(
         value = note,
         onValueChange = { note = it.take(ProblemReport.MAX_NOTE) },
@@ -273,15 +270,6 @@ private fun ProblemReportCard() {
         minLines = 3,
         modifier = Modifier.fillMaxWidth(),
     )
-    if (crash != null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("마지막 멈춤 기록 함께 보내기", style = MaterialTheme.typography.titleSmall)
-                Help("앱이 멈췄던 위치(오류 종류·코드 줄)예요")
-            }
-            Switch(checked = includeCrash, onCheckedChange = { includeCrash = it })
-        }
-    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { preview = !preview }) { Text(if (preview) "미리 보기 닫기" else "보낼 내용 보기") }
         androidx.compose.material3.Button(onClick = { ProblemReport.share(context, text, info) }) { Text("보내기") }
@@ -294,7 +282,7 @@ private fun ProblemReportCard() {
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(TransitColors.Background).padding(10.dp),
         )
     }
-    Help("카카오톡·메일 등 고른 앱으로 보내요. 들어가는 내용: 적은 글, 앱 버전, 휴대폰 모델·안드로이드 버전, (있으면) 마지막 멈춤 기록. 위치·즐겨찾기·검색 기록은 들어가지 않고, 앱이 몰래 보내는 것은 없어요.")
+    Help("카카오톡·메일 등 고른 앱으로 보내요. 들어가는 내용: 적은 글, 앱 버전, 휴대폰 모델·안드로이드 버전. 위치·즐겨찾기·검색 기록은 들어가지 않고, 앱이 몰래 보내는 것은 없어요.")
 }
 
 @Composable

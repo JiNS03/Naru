@@ -19,7 +19,6 @@ import android.os.Bundle
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
-import com.daejeontransit.app.data.ProblemReport
 import androidx.compose.runtime.mutableIntStateOf
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -224,23 +223,6 @@ private fun AppContent(startRoute: String, deepLink: Intent?, resetTick: Int, on
     }
 
     val scope = rememberCoroutineScope()
-    // 지난번에 앱이 멈췄으면 한 번 물어본다 (보내기는 사용자가 고른 앱으로, 자동 전송 없음)
-    var lastCrash by remember { mutableStateOf(context.transitApp.crashes.read()) }
-    lastCrash?.let { crash ->
-        CrashPrompt(
-            crash = crash,
-            onSend = {
-                val info = ProblemReport.appInfo(context)
-                ProblemReport.share(context, ProblemReport.reportText("", info, crash), info)
-                context.transitApp.crashes.clear()
-                lastCrash = null
-            },
-            onDismiss = {
-                context.transitApp.crashes.clear()
-                lastCrash = null
-            },
-        )
-    }
     val tabOrder by context.transitApp.settings.tabOrder.collectAsState(initial = Settings.DEFAULT_TAB_ORDER)
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route?.substringBefore("?")?.substringBefore("/")
@@ -323,35 +305,6 @@ private fun AppContent(startRoute: String, deepLink: Intent?, resetTick: Int, on
             }
         }
     }
-}
-
-/** 지난번 멈춤을 알리고 보낼지 묻는다. '보낼 내용 보기'로 그대로 확인할 수 있다. */
-@Composable
-private fun CrashPrompt(crash: String, onSend: () -> Unit, onDismiss: () -> Unit) {
-    var showText by remember { mutableStateOf(false) }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("지난번에 앱이 갑자기 멈췄어요") },
-        text = {
-            Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                Text("무엇 때문에 멈췄는지 보내 주시면 고치는 데 큰 도움이 돼요. 카카오톡·메일 등 원하는 앱으로 보내요. 위치·즐겨찾기 같은 개인 정보는 들어가지 않아요.")
-                androidx.compose.material3.TextButton(onClick = { showText = !showText }) {
-                    Text(if (showText) "보낼 내용 접기" else "보낼 내용 보기")
-                }
-                if (showText) {
-                    Text(
-                        crash,
-                        fontSize = 11.sp,
-                        maxLines = 12,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.heightIn(max = 220.dp),
-                    )
-                }
-            }
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onSend) { Text("보내기") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("괜찮아요") } },
-    )
 }
 
 /** 하단 탭 이름. 탭 5개가 폭을 나눠 쓰므로 줄바꿈 없이 한 줄로 보여 준다. */
