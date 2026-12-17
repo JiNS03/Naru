@@ -2,34 +2,31 @@ package com.daejeontransit.app.widget
 
 /**
  * 위젯 크기(dp)와 보여 줄 즐겨찾기 수로 배치를 정한다 (순수 계산, 단위 테스트 있음).
+ * 크기는 런처가 알려 주는 **실제 크기**다 (TransitWidget 은 SizeMode.Exact).
  *
- * 크기별 최대 개수 (위젯 설정의 '최대 개수'가 '자동'일 때)
- * | 모양 | 예 (홈 화면 칸) | 최대 |
- * | --- | --- | --- |
- * | 가로 띠 (높이 100dp 미만) | 2x1 / 3x1 / 5x1 | 1 / 2 / 3 (폭 100dp 마다 1개, 최대 4) |
- * | 작은 정사각형 | 2x2 | 1 (크게) |
- * | 좁고 긴 세로 | 2x3, 2x4 | 높이 48dp 마다 1개 |
- * | 보통 | 3x2, 4x2 (높이 약 220dp) | 3 |
- * | 크게 | 4x3 / 4x4 | 5 / 6 |
- * | 넓고 큼 (폭 320dp 이상) | 5x3 | 2열로 6 |
+ * 한 위젯 = 한 화면. 위젯 설정의 '한 화면 최대 개수'(N)와 '몇 번째 화면'(k)으로 고른 목록 중
+ * k번째 N개를 보인다. N개를 넘는 것은 다음 화면 위젯에 두고, 삼성 홈의 '위젯 스택'으로 겹쳐서 옆으로 밀어 본다
+ * (안드로이드 위젯은 위젯 안에서 옆으로 밀기를 지원하지 않는다).
  *
- * 고른 것이 자리보다 적으면 남는 공간만큼 글자를 키우고(최대 1.6배) 위아래로 고르게 나눈다.
- * 1개만 보여 줄 때는 '크게 보기'(이름 + 큰 숫자 + 다음 도착)로 그린다.
+ * 화면 안 배치 (스크롤·넘기기 버튼·2열 없이 한 줄씩 세로로)
+ * | 모양 | 배치 |
+ * | --- | --- |
+ * | 가로 띠 (높이 100dp 미만) | 옆으로 나란히, 칸 폭 [STRIP_CELL_DP] 이상 |
+ * | 1개 | 크게 보기 (이름 + 큰 숫자 + 다음 도착) |
+ * | 여러 개 | 두 줄 목록 → 자리가 모자라면 한 줄 목록(이름 · 숫자) → 그래도 모자라면 들어가는 만큼만 |
  *
  * 글자가 잘리지 않게
- * - 세로: 줄마다 들어갈 글자 줄 높이(글자 크기 × [LINE] × 휴대폰 글자 크기 배율)가 자리보다 크면 글자를 줄인다(최소 0.75배).
- *   예전에는 '다음 도착' 줄을 더하면서 글자도 키워, 버스가 곧 올 때(줄이 3개가 될 때) 아래가 잘렸다.
- * - 가로: 위젯 글자는 끝에 '…'을 붙여 주지 않아서 글자 중간이 잘린다. 그래서 [fit] 으로 미리 줄이고 '…'을 붙인다.
+ * - 세로: 줄마다 들어갈 글자 줄 높이(글자 크기 × [LINE] × 휴대폰 글자 크기 배율)가 자리보다 크면 글자를 줄인다.
+ * - 가로: 위젯 글자는 끝에 '…'을 붙여 주지 않아서 [fit] 으로 미리 줄이고 '…'을 붙인다 (위젯에서는 휴대폰 글꼴로 실제로 잰다).
  */
 object WidgetLayout {
     enum class Kind { STRIP, HERO, LIST }
 
     data class Plan(
         val kind: Kind,
-        /** 실제로 그릴 개수 */
+        /** 이 화면에 그릴 개수 */
         val count: Int,
-        val columns: Int,
-        /** 글자 배율 0.75 ~ 1.6 (보통은 1 이상, 휴대폰 글자가 아주 크면 1 아래로) */
+        /** 글자 배율 [MIN_SCALE] ~ 1.6 */
         val scale: Float,
         /** 머리글(제목·새로고침)을 보일지 */
         val header: Boolean,
@@ -37,11 +34,22 @@ object WidgetLayout {
         val showNext: Boolean,
         /** 한 칸(목록 한 줄, 띠 한 칸, 크게 보기)의 글자 영역 폭(dp) */
         val cellWidth: Float = 0f,
+        /** 고른 목록에서 이 화면이 시작하는 위치 */
+        val start: Int = 0,
+        /** 한 줄짜리 목록 (이름 · 큰 숫자만, 작은 글 없음) */
+        val compact: Boolean = false,
+        /** 이 화면에 와야 할 개수 (자리가 모자라 [count] 가 더 작으면 설정 화면에서 알려 준다) */
+        val wanted: Int = count,
     )
 
     private const val HEADER_DP = 34f
-    private const val PAD_DP = 24f
+    private const val PAD_DP = 20f
     private const val ROW_DP = 48f
+    const val MIN_SCALE = 0.8f
+    /** 한 줄 목록은 조금 더 줄여도 읽힌다 */
+    const val MIN_COMPACT_SCALE = 0.75f
+    /** 가로 띠 한 칸 최소 폭 */
+    const val STRIP_CELL_DP = 90f
 
     /** 글자 한 줄 높이 ≈ 글자 크기(sp) × 1.35 (dp) */
     const val LINE = 1.35f
@@ -50,61 +58,90 @@ object WidgetLayout {
     /** 목록 한 줄 오른쪽: 큰 숫자 18 + 작은 글 11 (+ 다음 도착 11) */
     private const val LIST_SP = 18f + 11f
     private const val LIST_NEXT_SP = 11f
+    /** 한 줄 목록: 큰 숫자 18 한 줄 */
+    private const val COMPACT_SP = 18f
     /** 크게 보기: 이름 15 + 정류장 12 + 큰 숫자 30 + 작은 글 12 (+ 다음 도착 12) */
     private const val HERO_SP = 15f + 12f + 30f + 12f
     private const val HERO_NEXT_SP = 12f
     /** 띠 한 칸: 이름 12 + 큰 숫자 18 */
     private const val STRIP_SP = 12f + 18f
 
-    /** 이 크기에서 자동으로 보여 줄 수 있는 최대 개수 */
+    /** 이 크기에서 두 줄 목록(글자 배율 1)으로 들어가는 개수. '자동'일 때 한 화면 개수이자 설정 화면 안내. */
     fun capacity(widthDp: Float, heightDp: Float): Int = when {
-        heightDp < 100f -> (widthDp / 100f).toInt().coerceIn(1, 4)
-        widthDp < 200f && heightDp < 200f -> 1
-        else -> {
-            val rows = ((heightDp - HEADER_DP - PAD_DP) / ROW_DP).toInt().coerceIn(1, WidgetConfig.MAX_ROWS)
-            val cols = if (widthDp >= 320f && heightDp >= 200f) 2 else 1
-            (rows * cols).coerceAtMost(WidgetConfig.MAX_ROWS)
-        }
+        heightDp < 100f -> stripFit(widthDp)
+        else -> ((heightDp - HEADER_DP - PAD_DP) / ROW_DP).toInt().coerceIn(1, WidgetConfig.MAX_ROWS)
     }
+
+    /** 이 크기에서 한 줄 목록으로 넣을 수 있는 가장 많은 개수 (설정 화면 안내: 이보다 많이 고르면 잘린다) */
+    fun maxFit(widthDp: Float, heightDp: Float, fontScale: Float = 1f): Int {
+        if (heightDp < 100f) return stripFit(widthDp)
+        val fs = fontScale.coerceIn(0.8f, 2f)
+        val row = (COMPACT_SP * LINE * fs + 4f) * MIN_COMPACT_SCALE
+        return ((heightDp - HEADER_DP - PAD_DP) / row).toInt().coerceIn(1, WidgetConfig.MAX_ROWS)
+    }
+
+    private fun stripFit(widthDp: Float): Int = ((widthDp - 20f) / STRIP_CELL_DP).toInt().coerceIn(1, 4)
+
+    /** [perScreen] 이 0(자동)이면 크기에 맞춘 개수 */
+    fun perScreen(widthDp: Float, heightDp: Float, maxItems: Int): Int =
+        if (maxItems > 0) maxItems else capacity(widthDp, heightDp)
 
     /**
-     * [items] 보여 줄 수 있는 즐겨찾기 수, [maxItems] 사용자가 정한 최대 개수(0 이면 자동),
+     * [items] 고른 즐겨찾기 수, [maxItems] 한 화면 최대 개수(0 이면 자동), [screen] 몇 번째 화면(1부터),
      * [fontScale] 휴대폰 글자 크기 배율 (설정 > 글자 크기, 보통 1).
      */
-    fun plan(widthDp: Float, heightDp: Float, items: Int, maxItems: Int = 0, fontScale: Float = 1f): Plan {
+    fun plan(widthDp: Float, heightDp: Float, items: Int, maxItems: Int = 0, fontScale: Float = 1f, screen: Int = 1): Plan {
         val fs = fontScale.coerceIn(0.8f, 2f)
-        val cap = capacity(widthDp, heightDp).let { if (maxItems > 0) minOf(it, maxItems) else it }
-        val count = minOf(items, cap).coerceAtLeast(if (items > 0) 1 else 0)
+        val per = perScreen(widthDp, heightDp, maxItems).coerceIn(1, WidgetConfig.MAX_ROWS)
+        val start = ((screen.coerceAtLeast(1) - 1) * per).coerceAtMost(items)
+        val wanted = minOf(per, items - start).coerceAtLeast(0)
 
         if (heightDp < 100f) {
-            // 가로 띠: 머리글 없이 옆으로 나란히. 높이가 낮으면 글자를 줄인다.
+            // 가로 띠: 머리글 없이 옆으로 나란히
+            val count = minOf(wanted, stripFit(widthDp))
             val n = count.coerceAtLeast(1)
-            val s = fitScale(heightDp - 12f, STRIP_SP * fs, max = 1f)
-            return Plan(Kind.STRIP, count, columns = n, scale = s, header = false, showNext = false, cellWidth = (widthDp - 20f) / n - 8f)
+            val space = heightDp - 12f
+            val twoLine = STRIP_SP * LINE * fs
+            // 두 줄(이름 위, 숫자 아래)이 안 들어가는 낮은 띠는 한 줄("608 3분")로
+            val compact = space < twoLine * MIN_COMPACT_SCALE
+            val s = fitScale(space, if (compact) COMPACT_SP * LINE * fs else twoLine, min = 0.6f, max = 1f)
+            return Plan(Kind.STRIP, count, s, header = false, showNext = false,
+                cellWidth = (widthDp - 20f) / n - 8f, start = start, compact = compact, wanted = wanted)
         }
         val body = heightDp - HEADER_DP - PAD_DP
-        if (count <= 1) {
-            // 하나만: 크기에 맞춰 크게, 들어갈 때만 '다음 도착'
-            val showNext = body >= (HERO_SP + HERO_NEXT_SP) * LINE * fs
+        val cellWidth = widthDp - 28f
+        if (wanted <= 1) {
+            // 하나를 크게
+            val showNext = body >= (HERO_SP + HERO_NEXT_SP) * LINE * fs + 4f
             val need = (HERO_SP + if (showNext) HERO_NEXT_SP else 0f) * LINE * fs + 4f
-            val s = minOf(widthDp / 160f, fitScale(body, need, max = 1.6f)).coerceIn(0.75f, 1.6f)
-            return Plan(Kind.HERO, count, 1, s, header = true, showNext = showNext, cellWidth = widthDp - 28f)
+            val s = minOf(widthDp / 160f, fitScale(body, need, min = MIN_SCALE, max = 1.6f)).coerceIn(MIN_COMPACT_SCALE, 1.6f)
+            // 크게 보기도 안 들어가는 낮은 위젯은 한 줄 목록으로
+            if (need * MIN_SCALE <= body) {
+                return Plan(Kind.HERO, wanted, s, header = true, showNext = showNext, cellWidth = cellWidth, start = start, wanted = wanted)
+            }
         }
-        val columns = if (widthDp >= 320f && heightDp >= 200f && count > rowsFit(heightDp)) 2 else 1
-        val perColumn = (count + columns - 1) / columns
-        val rowSpace = body / perColumn
-        val showNext = rowSpace >= (LIST_SP + LIST_NEXT_SP) * LINE * fs + 4f
-        val need = (LIST_SP + if (showNext) LIST_NEXT_SP else 0f) * LINE * fs + 4f
-        val scale = fitScale(rowSpace, need, max = 1.6f)
-        val cellWidth = (widthDp - 28f - (columns - 1) * 12f) / columns
-        return Plan(Kind.LIST, count, columns, scale, header = true, showNext = showNext, cellWidth = cellWidth)
+        val rowSpace = body / wanted.coerceAtLeast(1)
+        val listNeed = LIST_SP * LINE * fs + 4f
+        if (rowSpace >= listNeed * MIN_SCALE) {
+            val showNext = rowSpace >= (LIST_SP + LIST_NEXT_SP) * LINE * fs + 4f
+            val need = (LIST_SP + if (showNext) LIST_NEXT_SP else 0f) * LINE * fs + 4f
+            return Plan(Kind.LIST, wanted, fitScale(rowSpace, need, min = MIN_SCALE, max = 1.6f), header = true,
+                showNext = showNext, cellWidth = cellWidth, start = start, wanted = wanted)
+        }
+        // 두 줄로는 안 들어가면 한 줄 목록(이름 · 숫자). 그래도 모자라면 들어가는 만큼만.
+        val compactNeed = COMPACT_SP * LINE * fs + 4f
+        val fit = (body / (compactNeed * MIN_COMPACT_SCALE)).toInt().coerceAtLeast(1)
+        val count = minOf(wanted, fit)
+        return Plan(Kind.LIST, count, fitScale(body / count, compactNeed, min = MIN_COMPACT_SCALE, max = 1.3f), header = true,
+            showNext = false, cellWidth = cellWidth, start = start, compact = true, wanted = wanted)
     }
 
-    /** [space] 에 [need](배율 1 기준 높이)가 들어가는 배율. 0.75 ~ [max]. */
-    private fun fitScale(space: Float, need: Float, max: Float): Float =
-        if (need <= 0f) 1f else (space / need).coerceIn(0.75f, max)
+    /** [space] 에 [need](배율 1 기준 높이)가 들어가는 배율 */
+    private fun fitScale(space: Float, need: Float, min: Float, max: Float): Float =
+        if (need <= 0f) 1f else (space / need).coerceIn(min, max)
 
-    private fun rowsFit(heightDp: Float): Int = ((heightDp - HEADER_DP - PAD_DP) / ROW_DP).toInt().coerceAtLeast(1)
+    /** 고른 [items] 개를 한 화면 [perScreen] 개씩 나누면 몇 화면인지 */
+    fun screens(items: Int, perScreen: Int): Int = if (items <= 0) 1 else (items + perScreen.coerceAtLeast(1) - 1) / perScreen.coerceAtLeast(1)
 
     /** 글자 폭 추정(dp). 한글·한자 1em, 숫자·영문 0.6em, 공백·기호 0.35em (굵은 글씨 기준으로 넉넉히). */
     fun textWidth(text: String, sp: Float, fontScale: Float = 1f): Float = text.sumOf { c ->

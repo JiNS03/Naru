@@ -414,8 +414,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
             if (query.isNotBlank() && list.isEmpty() && placeOptions.isEmpty()) {
                 item { Text("맞는 역이나 정류장이 없어요. 장소 이름으로도 찾아봐요.", color = TransitColors.SubInk) }
             }
-            if (query.isNotBlank() && list.isNotEmpty()) item { SectionLabel("역·정류장") }
-            items(list, key = { "${editing}-${it.node}" }) { o -> OptionRow(o) { pick(o) } }
+            // 장소(가게·학교·건물)를 먼저, 역·정류장은 그 아래
             if (query.isNotBlank() && placeOptions.isNotEmpty()) {
                 item { SectionLabel("장소") }
                 items(placeOptions, key = { "${editing}-place-${it.name}-${it.lat}-${it.lng}" }) { o -> OptionRow(o) { pick(o) } }
@@ -426,6 +425,8 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     )
                 }
             }
+            if (query.isNotBlank() && list.isNotEmpty()) item { SectionLabel("역·정류장") }
+            items(list, key = { "${editing}-${it.node}" }) { o -> OptionRow(o) { pick(o) } }
             placeNote?.let { item { Text(it, style = MaterialTheme.typography.bodySmall, color = TransitColors.SubInk) } }
         } else {
             when {

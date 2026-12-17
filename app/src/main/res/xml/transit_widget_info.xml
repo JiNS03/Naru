@@ -4,6 +4,7 @@
     android:configure="com.daejeontransit.app.widget.WidgetConfigActivity"
     android:widgetFeatures="reconfigurable"
     android:initialLayout="@layout/glance_default_loading_layout"
+    android:previewLayout="@layout/widget_preview"
     android:minWidth="110dp"
     android:minHeight="110dp"
     android:targetCellWidth="2"
