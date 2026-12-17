@@ -59,6 +59,22 @@ class RaptorEngineTest {
         assertEquals("도착 빠른 순", arrivals.sorted(), arrivals)
     }
 
+    @Test fun `공식 출발 시각이 있으면 그 회차를 탄다`() {
+        val nodes = listOf(node("A", 36.00), node("B", 36.05))
+        // 기점 07:50, 08:07, 08:40 출발. B 까지 10분. A 에서 08:00 준비 → 08:07 출발, 08:17 도착
+        val p = Pattern.Bus("x", "x", intArrayOf(0, 1), intArrayOf(0, 600), hms(7, 50), hms(8, 40), 900,
+            originDeparturesSec = intArrayOf(hms(7, 50), hms(8, 7), hms(8, 40)))
+        val net = TransitNetwork(nodes, listOf(p), TransitNetwork.footpathsFrom(nodes.size, emptyList()))
+        val r = RaptorEngine.plan(net, at(net, 0), at(net, 1), hms(8, 0))
+        assertConsistent(r)
+        val ride = r.single().legs.single() as Leg.Ride
+        assertEquals(hms(8, 7), ride.startSec)
+        assertEquals(hms(8, 17), ride.endSec)
+        // 중간 정류장에서는 기점 출발 + 소요 시간 이후 회차, 막차가 지나면 없음
+        assertEquals(hms(8, 50), p.departure(1, hms(8, 18)))
+        assertEquals(null, p.departure(1, hms(8, 51)))
+    }
+
     @Test fun `직행 버스 하나로 간다 - 배차 간격 절반을 기다린다`() {
         val net = sampleNet()
         val r = RaptorEngine.plan(net, at(net, 0), at(net, 4), hms(8, 0))

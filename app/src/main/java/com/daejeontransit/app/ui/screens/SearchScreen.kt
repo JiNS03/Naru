@@ -163,7 +163,7 @@ fun SearchScreen(
                     icon = { Text(r.type?.take(1) ?: "버", color = TransitColors.Primary, fontWeight = FontWeight.Bold) },
                     iconBg = TransitColors.PrimarySoft,
                     title = "${r.displayName}번",
-                    subtitle = listOfNotNull(r.type, listOfNotNull(r.start, r.turn).joinToString(" ↔ ").ifEmpty { null }).joinToString(" · "),
+                    subtitle = listOfNotNull(r.category ?: r.type, listOfNotNull(r.start, r.turn).joinToString(" ↔ ").ifEmpty { null }).joinToString(" · "),
                     onClick = { openRoute(r.id) },
                 )
             }

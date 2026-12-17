@@ -43,8 +43,8 @@ import com.daejeontransit.app.ui.components.Segmented
 import com.daejeontransit.app.ui.theme.TransitColors
 
 /**
- * 노선 운행 시간표. 첫차·막차는 대전시 노선 정보의 공식 값이고,
- * 사이 시각은 배차 간격으로 계산한 예상이라 화면에 그렇게 적는다 (실제 회차별 시간표는 공개 API에 없다).
+ * 노선 운행 시간표. 대전시 시내버스 운행시간표(bus_timetable.json)가 있는 노선은 회차별 공식 출발 시각을,
+ * 없는 노선은 첫차·막차 사이를 배차 간격으로 계산한 예상을 보여 주고 화면에 어느 쪽인지 적는다.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,21 +75,34 @@ fun BusTimetableSheet(route: BusRoute, today: DayType, nowMinute: Int, onDismiss
                 return@Column
             }
             if (route.schedule[day.key] == null) NoticeBox("${day.label} 정보가 없어 평일 기준으로 보여 줘요.")
+            val kind = listOfNotNull(route.category, route.vehicleNote).joinToString(" · ")
+            if (kind.isNotEmpty()) Text(kind, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            val official = schedule.departures.isNotEmpty()
             Text(
-                "배차 간격 약 ${schedule.interval}분 · 첫차·막차는 공식 시각, 사이 시각은 간격으로 계산한 예상이에요. 실제 출발은 교통 상황에 따라 달라요.",
+                if (official) {
+                    "대전시 시내버스 운행시간표" + (route.timetableDate?.let { "(${it} 시행)" } ?: "") +
+                        " 기준 출발 시각이에요. 평균 ${schedule.interval}분 간격 · 실제 출발은 교통 상황에 따라 달라요."
+                } else {
+                    "배차 간격 약 ${schedule.interval}분 · 첫차·막차는 공식 시각, 사이 시각은 간격으로 계산한 예상이에요. 실제 출발은 교통 상황에 따라 달라요."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = TransitColors.SubInk,
             )
             TimesBlock(
                 title = "${route.start ?: "기점"} 출발",
-                first = schedule.first, last = schedule.last, interval = schedule.interval,
+                base = BusNetworkMath.originTimes(schedule),
+                official = official,
+                interval = schedule.interval,
                 nowMinute = nowMinute.takeIf { day == today },
                 learned = learned, // 차고지 출발 기록은 기점 쪽에만 해당
             )
-            if (schedule.turnFirst != null && schedule.turnLast != null) {
+            val turn = BusNetworkMath.turnTimes(schedule)
+            if (turn.isNotEmpty()) {
                 TimesBlock(
                     title = "${route.turn ?: "회차지"} 출발",
-                    first = schedule.turnFirst, last = schedule.turnLast, interval = schedule.interval,
+                    base = turn,
+                    official = schedule.turnDepartures.isNotEmpty(),
+                    interval = schedule.interval,
                     nowMinute = nowMinute.takeIf { day == today },
                 )
             }
@@ -99,9 +112,11 @@ fun BusTimetableSheet(route: BusRoute, today: DayType, nowMinute: Int, onDismiss
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TimesBlock(title: String, first: String, last: String, interval: Int, nowMinute: Int?, learned: List<Int> = emptyList()) {
+private fun TimesBlock(title: String, base: List<Int>, official: Boolean, interval: Int, nowMinute: Int?, learned: List<Int> = emptyList()) {
+    if (base.isEmpty()) return
+    val first = BusNetworkMath.minuteToClock(base.first())
+    val last = BusNetworkMath.minuteToClock(base.last())
     // 이 휴대폰에 기록된 실제 출발이 있으면 그 회차를 고친다 (첫차·막차는 공식 값 그대로).
-    val base = BusNetworkMath.departureTimes(first, last, interval)
     val raw = DepartureLearning.adjust(base, learned, interval)
     val adjusted = raw.mapIndexed { i, p ->
         when (i) {
@@ -122,7 +137,7 @@ private fun TimesBlock(title: String, first: String, last: String, interval: Int
         }
         if (now != null) {
             Text(
-                next?.let { "다음 출발 예상 ${BusNetworkMath.minuteToClock(it)} (" + (if (it - now <= 0) "곧 출발" else "${it - now}분 후") + ")" } ?: "오늘 운행이 끝났어요",
+                next?.let { (if (official) "다음 출발 " else "다음 출발 예상 ") + "${BusNetworkMath.minuteToClock(it)} (" + (if (it - now <= 0) "곧 출발" else "${it - now}분 후") + ")" } ?: "오늘 운행이 끝났어요",
                 fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 color = if (next != null) TransitColors.Primary else TransitColors.UrgentInk,
             )
@@ -144,7 +159,7 @@ private fun TimesBlock(title: String, first: String, last: String, interval: Int
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             times.forEachIndexed { i, t ->
                 if (!showPast && now != null && i != 0 && t < now) return@forEachIndexed
-                val official = i == 0 || i == times.lastIndex
+                val ends = i == 0 || i == times.lastIndex
                 val past = now != null && t < now
                 val isNext = t == next
                 val rec = t in recorded
@@ -155,7 +170,7 @@ private fun TimesBlock(title: String, first: String, last: String, interval: Int
                         .background(
                             when {
                                 isNext -> TransitColors.Primary
-                                official -> TransitColors.PrimarySoft
+                                ends -> TransitColors.PrimarySoft
                                 else -> TransitColors.Background
                             },
                         )
@@ -165,12 +180,13 @@ private fun TimesBlock(title: String, first: String, last: String, interval: Int
                                 i == 0 -> " 첫차"
                                 i == times.lastIndex -> " 막차"
                                 rec -> " 실제 기록"
+                                official -> ""
                                 else -> " 예상"
                             } + if (isNext) ", 다음 출발" else ""
                         },
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     fontSize = 14.sp,
-                    fontWeight = if (official || isNext || rec) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (ends || isNext || rec) FontWeight.Bold else FontWeight.Normal,
                     color = when {
                         isNext -> TransitColors.OnPrimary
                         past -> TransitColors.Faint

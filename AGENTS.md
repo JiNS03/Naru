@@ -24,6 +24,7 @@
 | 린트 | `./gradlew lintDebug` | 위와 같음 |
 | 프록시 테스트 | `cd proxy && npm test` | Node 20+ |
 | 시간표 변환 | `python3 tools/timetable_to_json.py 입력.csv --version YYYY-MM > app/src/main/assets/subway_line1.json` | Python 3.10+ |
+| 버스 시간표 변환 | `python3 tools/bus_timetable_to_json.py 버스시간표.xlsx --network app/src/main/assets/bus_network.json --version YYYY-MM-DD > app/src/main/assets/bus_timetable.json` | Python 3.10+ |
 
 `local.properties` 가 없으면 `local.properties.example` 을 복사하고 `sdk.dir` 만 채운다. 프록시 값은 비워 둬도 빌드된다.
 
