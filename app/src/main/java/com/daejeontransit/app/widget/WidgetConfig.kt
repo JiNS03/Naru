@@ -65,6 +65,11 @@ data class WidgetConfig(
     /** 이 위젯에 보일 최대 개수. 0 이면 자동(크기에 맞춰, [WidgetLayout] 표 참고) */
     val maxItems: Int = 0,
     val theme: WidgetTheme = WidgetTheme.AUTO,
+    /**
+     * 몇 번째 화면인지 (1부터). 고른 목록을 한 화면 [maxItems] 개씩 나눠 이 화면 것만 보인다.
+     * 화면마다 위젯을 하나씩 두고 삼성 홈의 '위젯 스택'으로 겹치면 옆으로 밀어 넘겨 본다.
+     */
+    val screen: Int = 1,
 ) {
     /** 설정에 맞는 즐겨찾기를 보여 줄 순서대로 고른다. [all] 은 즐겨찾기 화면 순서. */
     fun select(all: List<Favorite>): List<Favorite> {
@@ -109,7 +114,14 @@ data class WidgetConfig(
         p[TEXT_TONE] = textTone.name
         p[MAX_ITEMS] = maxItems.coerceIn(0, MAX_ROWS)
         p[THEME] = theme.name
+        p[SCREEN] = screen.coerceIn(1, MAX_SCREENS)
     }
+
+    /** 다음 화면 위젯에 넘길 설정을 한 줄 글로 (앱 안에만 잠깐 저장) */
+    fun encode(): String = listOf(
+        source.name, groupId?.toString().orEmpty(), picked.joinToString("."), kind.name, title.replace("|", " "),
+        showTime.toString(), showTitle.toString(), bgOpacity.toString(), textTone.name, maxItems.toString(), theme.name, screen.toString(),
+    ).joinToString("|")
 
     companion object {
         const val MAX_TITLE = 12
@@ -124,15 +136,39 @@ data class WidgetConfig(
         private val SHOW_TIME = booleanPreferencesKey("widget_show_time")
         private val SHOW_TITLE = booleanPreferencesKey("widget_show_title")
 
-        /** 작은 위젯에서 지금 보고 있는 쪽 (설정 값 아님, ‹ › 로 바뀐다) */
-        val PAGE = intPreferencesKey("widget_page")
-
         /** 새로고침 중 표시 (설정 값 아님) */
         val REFRESHING = booleanPreferencesKey("widget_refreshing")
         private val BG_OPACITY = intPreferencesKey("widget_bg_opacity")
         private val TEXT_TONE = stringPreferencesKey("widget_text_tone")
         private val MAX_ITEMS = intPreferencesKey("widget_max_items")
         private val THEME = stringPreferencesKey("widget_theme")
+        private val SCREEN = intPreferencesKey("widget_screen")
+
+        /** 한 위젯 설정이 몇 번째 화면까지 될 수 있는지 */
+        const val MAX_SCREENS = 5
+
+        /** 이 위젯에 저장된 설정이 있는지 (새로 놓은 위젯이면 false) */
+        fun isConfigured(p: Preferences): Boolean = p[SOURCE] != null
+
+        /** [encode] 를 되돌린다. 형식이 틀리면 null */
+        fun decode(text: String): WidgetConfig? = runCatching {
+            val f = text.split("|")
+            if (f.size != 12) return null
+            WidgetConfig(
+                source = WidgetSource.valueOf(f[0]),
+                groupId = f[1].toLongOrNull(),
+                picked = f[2].split(".").mapNotNull { it.toLongOrNull() }.distinct().take(MAX_ROWS),
+                kind = WidgetKind.valueOf(f[3]),
+                title = f[4].take(MAX_TITLE),
+                showTime = f[5].toBooleanStrict(),
+                showTitle = f[6].toBooleanStrict(),
+                bgOpacity = f[7].toInt().coerceIn(0, 100),
+                textTone = WidgetTextTone.valueOf(f[8]),
+                maxItems = f[9].toInt().coerceIn(0, MAX_ROWS),
+                theme = WidgetTheme.valueOf(f[10]),
+                screen = f[11].toInt().coerceIn(1, MAX_SCREENS),
+            )
+        }.getOrNull()
 
         /** 저장된 값이 깨졌거나 없으면 기본값으로 읽는다. */
         fun read(p: Preferences): WidgetConfig = WidgetConfig(
@@ -147,9 +183,35 @@ data class WidgetConfig(
             textTone = p[TEXT_TONE]?.let { runCatching { WidgetTextTone.valueOf(it) }.getOrNull() } ?: WidgetTextTone.AUTO,
             maxItems = (p[MAX_ITEMS] ?: 0).coerceIn(0, MAX_ROWS),
             theme = p[THEME]?.let { runCatching { WidgetTheme.valueOf(it) }.getOrNull() } ?: WidgetTheme.AUTO,
+            screen = (p[SCREEN] ?: 1).coerceIn(1, MAX_SCREENS),
         )
 
         /** 위젯 하나에 넣을 수 있는 최대 개수 (넘치면 큰 위젯은 위아래로 밀고, 작은 위젯은 ‹ › 로 넘긴다) */
         const val MAX_ROWS = 10
+    }
+}
+
+/**
+ * '다음 화면 위젯 추가'로 새로 놓을 위젯에 넘길 설정. 런처가 새 위젯을 놓으면(설정 화면이 열리든 아니든)
+ * 설정이 없는 그 위젯이 이것을 가져간다. 5분이 지나면 버린다. 휴대폰 안에만 저장.
+ * (새 위젯 번호를 알려 주는 콜백은 바꿀 수 있는 PendingIntent 가 필요해서 쓰지 않는다.)
+ */
+object WidgetPending {
+    private const val PREFS = "widget_pending"
+    private const val VALID_MS = 5 * 60_000L
+
+    fun put(context: android.content.Context, config: WidgetConfig) {
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit()
+            .putString("config", config.encode()).putLong("at", System.currentTimeMillis()).apply()
+    }
+
+    /** 남아 있는 설정을 꺼내고 지운다. 없거나 오래됐으면 null */
+    fun take(context: android.content.Context): WidgetConfig? {
+        val p = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        val text = p.getString("config", null) ?: return null
+        val at = p.getLong("at", 0)
+        p.edit().clear().apply()
+        if (System.currentTimeMillis() - at > VALID_MS) return null
+        return WidgetConfig.decode(text)
     }
 }

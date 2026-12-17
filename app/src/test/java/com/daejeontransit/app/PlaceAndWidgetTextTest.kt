@@ -82,14 +82,13 @@ class WidgetTextFitTest {
         for (h in listOf(160f, 221f, 300f, 330f)) {
             for (fs in listOf(1f, 1.15f, 1.3f)) {
                 for (n in 2..6) {
-                    val p = WidgetLayout.plan(252f, h, items = n, fontScale = fs)
-                    if (p.kind != WidgetLayout.Kind.LIST || p.scroll) continue
-                    val perColumn = (p.count + p.columns - 1) / p.columns
-                    val rowSpace = (h - 58f) / perColumn
+                    val p = WidgetLayout.plan(252f, h, items = n, maxItems = n, fontScale = fs)
+                    if (p.kind != WidgetLayout.Kind.LIST) continue
+                    val rowSpace = (h - 54f) / p.count
                     // 한 줄 목록은 큰 숫자 한 줄, 보통은 큰 숫자 + 작은 글 (+ 다음 도착)
                     val sp = if (p.compact) 18f else 18f + 11f + if (p.showNext) 11f else 0f
                     val lines = sp * WidgetLayout.LINE * fs * p.scale
-                    assertTrue("h=$h fs=$fs n=$n 필요 $lines > 자리 $rowSpace", lines <= rowSpace || p.scale <= WidgetLayout.MIN_SCALE)
+                    assertTrue("h=$h fs=$fs n=$n 필요 $lines > 자리 $rowSpace", lines <= rowSpace + 0.01f)
                 }
             }
         }

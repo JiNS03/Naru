@@ -2,9 +2,6 @@ package com.daejeontransit.app.widget
 
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.state.updateAppWidgetState
-import androidx.glance.action.actionParametersOf
-import androidx.glance.appwidget.lazy.items
-import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.layout.Box
 import androidx.glance.layout.width
 import androidx.glance.layout.fillMaxHeight
@@ -92,6 +89,10 @@ class TransitWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // 새로 놓은 위젯에 설정이 없으면 '다음 화면 위젯 추가'로 넘겨 둔 설정을 가져간다.
+        if (!WidgetConfig.isConfigured(getAppWidgetState(context, PreferencesGlanceStateDefinition, id))) {
+            WidgetPending.take(context)?.let { pending -> updateAppWidgetState(context, id) { pending.write(it) } }
+        }
         // 첫 화면은 바로 계산해서 그린다.
         val firstPrefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         val first = WidgetData.load(context, WidgetConfig.read(firstPrefs))
@@ -109,19 +110,19 @@ class TransitWidget : GlanceAppWidget() {
                 state = next
                 WidgetUpdater.scheduleTick(context, id, next.nextChange)
             }
-            // 쪽 넘기기·새로고침 표시는 데이터를 다시 계산하지 않고 그림만 바꾼다.
-            WidgetContent(context, state, page = prefs[WidgetConfig.PAGE] ?: 0, refreshing = prefs[WidgetConfig.REFRESHING] == true)
+            // 새로고침 표시는 데이터를 다시 계산하지 않고 그림만 바꾼다.
+            WidgetContent(context, state, screen = config.screen, refreshing = prefs[WidgetConfig.REFRESHING] == true)
         }
     }
 }
 
 @Composable
-private fun WidgetContent(context: Context, state: WidgetState, page: Int, refreshing: Boolean) {
+private fun WidgetContent(context: Context, state: WidgetState, screen: Int, refreshing: Boolean) {
     val size = LocalSize.current
     val c = colorsFor(state)
     val fs = context.resources.configuration.fontScale
     val m = remember(context) { TextMeasure(context) }
-    val plan = WidgetLayout.plan(size.width.value, size.height.value, state.rows.size, state.maxItems, fs)
+    val plan = WidgetLayout.plan(size.width.value, size.height.value, state.rows.size, state.maxItems, fs, screen)
     val strip = plan.kind == WidgetLayout.Kind.STRIP
     // 바탕을 '위젯 배경'(android:id/background)으로 알린다. 삼성 One UI 홈은 배경을 안 그린 위젯에 자기 반투명 배경을
     // 깔아서, '배경 없음'이 '반투명'처럼 보였다. 배경 없음이면 완전히 투명한 색을 위젯 배경으로 직접 준다.
@@ -143,47 +144,20 @@ private fun WidgetContent(context: Context, state: WidgetState, page: Int, refre
             )
             return@Column
         }
-        val all = state.rows.take(plan.total)
-        val range = WidgetLayout.pageRange(plan, page)
-        val rows = all.slice(range)
-        val pageNo = if (plan.pages > 1) range.first / plan.count.coerceAtLeast(1) + 1 else 1
+        // 이 화면에 올 것만 (한 화면 최대 개수 × 몇 번째 화면). 스크롤·넘기기 버튼·2열 없이 세로로 한 줄씩.
+        val rows = state.rows.drop(plan.start).take(plan.count)
+        if (rows.isEmpty()) {
+            Spacer(GlanceModifier.height(6.dp))
+            Text("이 화면에 보여 줄 즐겨찾기가 없어요. 위젯을 길게 눌러 '몇 번째 화면'을 바꿔 보세요.", style = TextStyle(color = c.sub, fontSize = 13.sp), maxLines = 3)
+            return@Column
+        }
         when (plan.kind) {
             WidgetLayout.Kind.STRIP -> Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 rows.forEach { row -> StripCell(row, c, plan, m, GlanceModifier.defaultWeight()) }
-                // 다 안 들어가면 오른쪽 끝에서 다음 쪽으로 (위젯은 옆으로 밀기를 지원하지 않는다)
-                if (plan.pages > 1) PagerButton("›", "$pageNo/${plan.pages}", c, GlanceModifier.width(WidgetLayout.PAGER_DP.dp).fillMaxHeight())
             }
-            WidgetLayout.Kind.HERO -> Column(GlanceModifier.fillMaxSize()) {
-                HeroCell(rows.first(), c, plan, m, GlanceModifier.defaultWeight())
-                if (plan.pages > 1) HeroPager(pageNo, plan.pages, c)
-            }
-            WidgetLayout.Kind.LIST -> when {
-                plan.scroll -> {
-                    // 넘치면 위아래로 밀어 본다. 줄 높이는 그대로(글자 배율 1).
-                    val rowH = WidgetLayout.scrollRowDp(fs).dp
-                    LazyColumn(GlanceModifier.fillMaxSize()) {
-                        items(all.size) { i ->
-                            ListCell(all[i], c, plan, m, GlanceModifier.height(rowH))
-                        }
-                    }
-                }
-                plan.columns == 1 -> Column(GlanceModifier.fillMaxSize()) {
-                    rows.forEach { row -> ListCell(row, c, plan, m, GlanceModifier.defaultWeight()) }
-                }
-                else -> {
-                    // 넓고 큰 위젯: 2열
-                    val perColumn = (rows.size + 1) / 2
-                    Row(GlanceModifier.fillMaxSize()) {
-                        rows.chunked(perColumn).forEachIndexed { i, col ->
-                            if (i > 0) Spacer(GlanceModifier.width(12.dp))
-                            Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
-                                col.forEach { row -> ListCell(row, c, plan, m, GlanceModifier.defaultWeight()) }
-                                // 열 길이를 맞춰 줄 높이를 같게
-                                repeat(perColumn - col.size) { Spacer(GlanceModifier.defaultWeight()) }
-                            }
-                        }
-                    }
-                }
+            WidgetLayout.Kind.HERO -> HeroCell(rows.first(), c, plan, m, GlanceModifier.fillMaxSize())
+            WidgetLayout.Kind.LIST -> Column(GlanceModifier.fillMaxSize()) {
+                rows.forEach { row -> ListCell(row, c, plan, m, GlanceModifier.defaultWeight()) }
             }
         }
     }
@@ -224,40 +198,20 @@ private fun Header(state: WidgetState, c: WColors, width: Float, m: TextMeasure,
 private fun StripCell(row: WidgetRow, c: WColors, plan: WidgetLayout.Plan, m: TextMeasure, modifier: GlanceModifier) {
     val s = plan.scale
     val w = plan.cellWidth
+    if (plan.compact) {
+        // 낮은 띠: 한 줄 "608 3분"
+        val big = m.fit(row.big, w * 0.6f, 18 * s)
+        val title = m.fit(row.title, w - m.w(big, 18 * s) - 6f, 13 * s)
+        Row(modifier.fillMaxHeight().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = TextStyle(color = c.sub, fontSize = (13 * s).sp, fontWeight = FontWeight.Medium), maxLines = 1)
+            Spacer(GlanceModifier.width(6.dp))
+            Text(big, style = TextStyle(color = if (row.urgent) c.urgent else c.ink, fontSize = (18 * s).sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        }
+        return
+    }
     Column(modifier.fillMaxHeight().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(m.fit(row.title, w, 12 * s), style = TextStyle(color = c.sub, fontSize = (12 * s).sp, fontWeight = FontWeight.Medium), maxLines = 1)
         Text(m.fit(row.big, w, 18 * s), style = TextStyle(color = if (row.urgent) c.urgent else c.ink, fontSize = (18 * s).sp, fontWeight = FontWeight.Bold), maxLines = 1)
-    }
-}
-
-/** 띠 오른쪽 끝 넘기기 버튼: › 와 쪽 번호 */
-@Composable
-private fun PagerButton(arrow: String, label: String, c: WColors, modifier: GlanceModifier) {
-    Column(
-        modifier.clickable(actionRunCallback<PageAction>(actionParametersOf(PageAction.DELTA to 1))),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(arrow, style = TextStyle(color = c.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-        Text(label, style = TextStyle(color = c.sub, fontSize = 10.sp), maxLines = 1)
-    }
-}
-
-/** 크게 보기 아래 ‹ 1/3 › */
-@Composable
-private fun HeroPager(pageNo: Int, pages: Int, c: WColors) {
-    Row(GlanceModifier.fillMaxWidth().height(WidgetLayout.HERO_PAGER_DP.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            GlanceModifier.width(44.dp).fillMaxHeight().clickable(actionRunCallback<PageAction>(actionParametersOf(PageAction.DELTA to -1))),
-            contentAlignment = Alignment.CenterStart,
-        ) { Text("‹", style = TextStyle(color = c.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)) }
-        Box(GlanceModifier.defaultWeight(), contentAlignment = Alignment.Center) {
-            Text("$pageNo/$pages", style = TextStyle(color = c.sub, fontSize = 11.sp))
-        }
-        Box(
-            GlanceModifier.width(44.dp).fillMaxHeight().clickable(actionRunCallback<PageAction>(actionParametersOf(PageAction.DELTA to 1))),
-            contentAlignment = Alignment.CenterEnd,
-        ) { Text("›", style = TextStyle(color = c.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)) }
     }
 }
 
@@ -340,19 +294,6 @@ class RefreshAction : ActionCallback {
             updateAppWidgetState(context, glanceId) { it[WidgetConfig.REFRESHING] = false }
             WidgetUpdater.bump(context, glanceId)
         }
-    }
-}
-
-/** ‹ › 버튼: 작은 위젯에서 다음(이전) 쪽을 보인다. 데이터는 다시 받지 않는다. */
-class PageAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val delta = parameters[DELTA] ?: 1
-        updateAppWidgetState(context, glanceId) { it[WidgetConfig.PAGE] = ((it[WidgetConfig.PAGE] ?: 0) + delta).coerceIn(-1000, 1000) }
-        TransitWidget().update(context, glanceId)
-    }
-
-    companion object {
-        val DELTA = ActionParameters.Key<Int>("delta")
     }
 }
 

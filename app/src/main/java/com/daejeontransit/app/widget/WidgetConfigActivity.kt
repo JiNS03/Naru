@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -149,9 +150,12 @@ class WidgetConfigActivity : ComponentActivity() {
         lifecycleScope.launch {
             val app = transitApp
             val glanceId = runCatching { GlanceAppWidgetManager(this@WidgetConfigActivity).getGlanceIdBy(widgetId) }.getOrNull()
-            val initial = glanceId?.let {
-                runCatching { WidgetConfig.read(getAppWidgetState(this@WidgetConfigActivity, PreferencesGlanceStateDefinition, it)) }.getOrNull()
-            } ?: WidgetConfig()
+            val prefs = glanceId?.let { runCatching { getAppWidgetState(this@WidgetConfigActivity, PreferencesGlanceStateDefinition, it) }.getOrNull() }
+            // 새 위젯이면 '다음 화면 위젯 추가'로 넘겨 둔 설정부터 (없으면 기본값)
+            val initial = when {
+                prefs != null && WidgetConfig.isConfigured(prefs) -> WidgetConfig.read(prefs)
+                else -> WidgetPending.take(this@WidgetConfigActivity) ?: prefs?.let { WidgetConfig.read(it) } ?: WidgetConfig()
+            }
             val favorites = app.favorites.all()
             val groups = app.favorites.allGroups()
             val theme = app.settings.themeMode.first()
@@ -170,7 +174,11 @@ class WidgetConfigActivity : ComponentActivity() {
             TransitTheme(dark = dark) {
                 // 글자 기본색을 테마에 맞춘다 (없으면 어두운 모드에서 제목이 검게 나온다).
                 Surface(color = TransitColors.Background, contentColor = TransitColors.Ink) {
-                    WidgetConfigScreen(initial, favorites, groups, widgetCapacity(widgetId), onDone = { save(widgetId, it) })
+                    WidgetConfigScreen(
+                        initial, favorites, groups, widgetSize(widgetId),
+                        onDone = { save(widgetId, it) },
+                        onAddNext = { cur, next -> addNextScreen(widgetId, cur, next) },
+                    )
                 }
             }
         }
@@ -192,13 +200,29 @@ class WidgetConfigActivity : ComponentActivity() {
         }
     }
 
-    /** 지금 위젯 크기에서 자동으로 보이는 최대 개수 (세로 화면 기준: 최소 폭 x 최대 높이). 모르면 null */
-    private fun widgetCapacity(widgetId: Int): Int? = runCatching {
+    /** 지금 위젯 크기(dp, 세로 화면 기준: 최소 폭 x 최대 높이). 모르면 null */
+    private fun widgetSize(widgetId: Int): Pair<Float, Float>? = runCatching {
         val o = AppWidgetManager.getInstance(this).getAppWidgetOptions(widgetId)
         val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
         val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
-        if (w <= 0 || h <= 0) null else WidgetLayout.capacity(w.toFloat(), h.toFloat())
+        if (w <= 0 || h <= 0) null else w.toFloat() to h.toFloat()
     }.getOrNull()
+
+    /**
+     * 이 위젯을 [current] 로 저장하고, 다음 화면([next])을 보일 위젯을 홈 화면에 추가해 달라고 런처에 요청한다.
+     * 새 위젯은 놓이는 순간 [WidgetPending] 의 설정을 가져간다. 사용자가 그 위젯을 이 위젯 위로 끌어다 놓으면
+     * 삼성 홈의 '위젯 스택'이 되어 옆으로 밀어 넘겨 본다.
+     */
+    private fun addNextScreen(widgetId: Int, current: WidgetConfig, next: WidgetConfig) {
+        WidgetPending.put(this, next)
+        val requested = runCatching {
+            val am = AppWidgetManager.getInstance(this)
+            am.isRequestPinAppWidgetSupported &&
+                am.requestPinAppWidget(android.content.ComponentName(this, TransitWidgetReceiver::class.java), null, null)
+        }.getOrDefault(false)
+        if (!requested) android.widget.Toast.makeText(this, "이 홈 화면은 위젯 추가 요청을 지원하지 않아요. 위젯 목록에서 나루 위젯을 하나 더 놓아 주세요.", android.widget.Toast.LENGTH_LONG).show()
+        save(widgetId, current)
+    }
 
     private fun save(widgetId: Int, config: WidgetConfig) {
         lifecycleScope.launch {
@@ -223,8 +247,9 @@ private fun WidgetConfigScreen(
     initial: WidgetConfig,
     initialFavorites: List<Favorite>,
     initialGroups: List<FavGroup>,
-    sizeCapacity: Int?,
+    size: Pair<Float, Float>?,
     onDone: (WidgetConfig) -> Unit,
+    onAddNext: (current: WidgetConfig, next: WidgetConfig) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val app = context.transitApp
@@ -243,14 +268,21 @@ private fun WidgetConfigScreen(
     var textTone by remember { mutableStateOf(initial.textTone) }
     var maxItems by remember { mutableStateOf(initial.maxItems) }
     var theme by remember { mutableStateOf(initial.theme) }
+    var screen by remember { mutableStateOf(initial.screen) }
     val scope = rememberCoroutineScope()
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
 
     LaunchedEffect(groups, source) {
         if (source == WidgetSource.GROUP && groupId == null) groupId = groups.firstOrNull()?.id
     }
 
-    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, showTitle, bgOpacity, textTone, maxItems, theme)
+    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, showTitle, bgOpacity, textTone, maxItems, theme, screen)
     val preview = config.select(favorites)
+    // 한 화면 개수(자동이면 지금 위젯 크기에 맞춘 개수), 화면 수, 이 화면에 보일 것
+    val perScreen = size?.let { (w, h) -> WidgetLayout.perScreen(w, h, maxItems) } ?: maxItems.takeIf { it > 0 } ?: 3
+    val screens = WidgetLayout.screens(preview.size, perScreen)
+    val shownHere = preview.drop((screen - 1) * perScreen).take(perScreen)
+    val maxFit = size?.let { (w, h) -> WidgetLayout.maxFit(w, h, fontScale) }
     val canSave = loaded && when (source) {
         WidgetSource.GROUP -> groupId != null
         WidgetSource.PICK -> picked.isNotEmpty()
@@ -377,30 +409,67 @@ private fun WidgetConfigScreen(
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
-            item { Label("최대 개수") }
+            item { Label("한 화면 최대 개수") }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0, 1, 2, 3, 4, 5, 6, 8, 10).forEach { n ->
-                        FilterChip(selected = maxItems == n, onClick = { maxItems = n }, label = { Text(if (n == 0) "자동" else "${n}개") })
+                    listOf(0, 1, 2, 3, 4, 5, 6).forEach { n ->
+                        FilterChip(selected = maxItems == n, onClick = { maxItems = n; screen = 1 }, label = { Text(if (n == 0) "자동" else "${n}개") })
                     }
                 }
                 Text(
-                    (sizeCapacity?.let { "지금 위젯 크기에는 글자를 줄이지 않고 ${it}개가 들어가요. " } ?: "") +
-                        "자동이면 고른 것을 모두 보여 줘요. 고른 개수가 자리보다 많으면 글자를 조금 줄여 맞추고, " +
-                        "그래도 넘치면 큰 위젯은 위아래로 밀어서, 작은 위젯은 ‹ › 를 눌러 넘겨 봐요.",
+                    (size?.let { (w, h) -> "지금 위젯 크기에는 ${WidgetLayout.capacity(w, h)}개가 넉넉하게, 한 줄로 줄이면 ${maxFit}개까지 들어가요. " } ?: "") +
+                        "자동이면 크기에 맞춰요. 고른 것이 한 화면보다 많으면 나머지는 다음 화면 위젯에서 봐요.",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 6.dp),
                 )
+                if (maxFit != null && maxItems > maxFit) {
+                    Text(
+                        "이 크기에는 ${maxFit}개까지만 들어가요. 위젯을 크게 하거나 개수를 줄여 주세요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TransitColors.UrgentInk,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            if (screens > 1 || screen > 1) {
+                item { Label("몇 번째 화면") }
+                item {
+                    Segmented(
+                        (1..maxOf(screens, screen).coerceAtMost(WidgetConfig.MAX_SCREENS)).map { it to "${it}번째" },
+                        screen,
+                        onSelect = { screen = it },
+                    )
+                    Text(
+                        "고른 ${preview.size}개를 한 화면 ${perScreen}개씩 나누면 ${screens}화면이에요. 이 위젯은 ${screen}번째 화면을 보여 줘요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                if (screen < screens && screen < WidgetConfig.MAX_SCREENS) {
+                    item {
+                        OutlinedButton(
+                            onClick = { onAddNext(config, config.copy(screen = screen + 1)) },
+                            enabled = canSave,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        ) { Text("적용하고 ${screen + 1}번째 화면 위젯 추가") }
+                        Text(
+                            "홈 화면에 다음 화면 위젯이 하나 더 생겨요. 새 위젯을 길게 눌러 이 위젯 위로 끌어다 놓으면 " +
+                                "겹쳐져서(위젯 스택) 옆으로 밀어 넘겨 볼 수 있어요.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
             }
             item { Label("미리보기") }
             item {
-                val shown = (sizeCapacity ?: 3).let { cap -> if (maxItems > 0) minOf(cap, maxItems) else cap }
-                WidgetPreview(if (showTitle) config.header(groups) else "", preview.take(shown.coerceAtMost(4)).map { it.title }, bgOpacity, textTone, showTime, theme)
+                WidgetPreview(if (showTitle) config.header(groups) else "", shownHere.take(6).map { it.title }, bgOpacity, textTone, showTime, theme)
             }
             item {
                 Text(
                     if (preview.isEmpty()) "지금 설정으로는 보여 줄 즐겨찾기가 없어요."
-                    else "위젯에 나올 것: " + preview.take(WidgetConfig.MAX_ROWS).joinToString(", ") { it.title },
+                    else if (shownHere.isEmpty()) "이 화면(${screen}번째)에는 보여 줄 즐겨찾기가 없어요."
+                    else "이 위젯에 나올 것: " + shownHere.joinToString(", ") { it.title },
                     style = MaterialTheme.typography.bodySmall,
                     color = TransitColors.SubInk,
                 )
