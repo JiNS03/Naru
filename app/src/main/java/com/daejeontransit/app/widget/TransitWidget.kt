@@ -1,5 +1,6 @@
 package com.daejeontransit.app.widget
 
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.action.actionParametersOf
 import androidx.glance.appwidget.lazy.items
@@ -122,10 +123,12 @@ private fun WidgetContent(context: Context, state: WidgetState, page: Int, refre
     val m = remember(context) { TextMeasure(context) }
     val plan = WidgetLayout.plan(size.width.value, size.height.value, state.rows.size, state.maxItems, fs)
     val strip = plan.kind == WidgetLayout.Kind.STRIP
-    val base = GlanceModifier.fillMaxSize().cornerRadius(22.dp)
+    // 바탕을 '위젯 배경'(android:id/background)으로 알린다. 삼성 One UI 홈은 배경을 안 그린 위젯에 자기 반투명 배경을
+    // 깔아서, '배경 없음'이 '반투명'처럼 보였다. 배경 없음이면 완전히 투명한 색을 위젯 배경으로 직접 준다.
+    val base = GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(22.dp)
     Column(
         // 위젯을 누르면 앱의 즐겨찾기 화면 (새로고침은 오른쪽 위 ↻ 버튼)
-        (if (c.bg != null) base.background(c.bg) else base)
+        base.background(c.bg ?: GlanceColor(Color.Transparent))
             .padding(horizontal = if (strip) 10.dp else 14.dp, vertical = if (strip) 6.dp else 10.dp)
             .clickable(actionStartActivity(favoritesIntent(context))),
         verticalAlignment = if (strip) Alignment.CenterVertically else Alignment.Top,
