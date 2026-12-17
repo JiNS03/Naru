@@ -39,9 +39,13 @@ class TransitApp : Application() {
     val directions by lazy { DirectionsRepository(this, busNetwork, timetables) }
     val settings by lazy { Settings(this) }
     val lastTrainScheduler by lazy { LastTrainScheduler(this) }
+    /** 마지막 멈춤 기록 (이 휴대폰에만, 사용자가 보낼 때만 밖으로) */
+    val crashes by lazy { com.daejeontransit.app.data.CrashStore(this) }
 
     override fun onCreate() {
         super.onCreate()
+        // 앱이 멈추면 무엇 때문인지 이 휴대폰에 남긴다 (자동으로 보내지 않는다)
+        crashes.install(this)
         val channel = NotificationChannel(
             LastTrainScheduler.CHANNEL_ID,
             getString(R.string.channel_last_train),

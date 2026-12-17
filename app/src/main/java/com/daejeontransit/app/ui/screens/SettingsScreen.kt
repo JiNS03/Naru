@@ -1,5 +1,11 @@
 package com.daejeontransit.app.ui.screens
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import com.daejeontransit.app.data.ProblemReport
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.OutlinedTextField
 import com.daejeontransit.app.widget.WidgetConfigActivity
 import com.daejeontransit.app.widget.WidgetConfig
 import com.daejeontransit.app.widget.TransitWidgetReceiver
@@ -148,7 +154,7 @@ fun SettingsScreen() {
                         AppWidgetManager.getInstance(context).requestPinAppWidget(ComponentName(context, TransitWidgetReceiver::class.java), null, null)
                     }) { Text("홈 화면에 위젯 추가") }
                 }
-                Help("위젯마다 띄울 즐겨찾기를 따로 고를 수 있어요. 홈 화면에서 위젯을 길게 눌러 설정을 열어도 돼요. 위젯을 누르면 버스 정보를 바로 새로 받아요.")
+                Help("위젯마다 띄울 즐겨찾기를 따로 고를 수 있어요. 홈 화면에서 위젯을 길게 눌러 설정을 열어도 돼요. 위젯을 누르면 앱 즐겨찾기가 열리고, 오른쪽 위 ↻ 를 누르면 버스 정보를 바로 새로 받아요.")
             }
         }
         item {
@@ -211,6 +217,9 @@ fun SettingsScreen() {
             }
         }
         item {
+            Section("문제 보내기") { ProblemReportCard() }
+        }
+        item {
             Section("개인정보") {
                 Text(
                     "나루는 회원가입, 광고, 사용 통계 수집이 없어요.\n" +
@@ -240,6 +249,52 @@ fun SettingsScreen() {
             onDismiss = { pickingStation = false },
         )
     }
+}
+
+/**
+ * 문제 보내기: 겪은 일을 적고 '보내기'를 누르면 휴대폰 공유 창(카카오톡·메일 등)이 열린다.
+ * 앱이 직접 보내지 않으며, 담기는 내용은 '보낼 내용 보기'로 미리 볼 수 있다.
+ */
+@Composable
+private fun ProblemReportCard() {
+    val context = LocalContext.current
+    val app = context.transitApp
+    var note by remember { mutableStateOf("") }
+    var includeCrash by remember { mutableStateOf(true) }
+    var preview by remember { mutableStateOf(false) }
+    val crash = remember(preview) { app.crashes.read() }
+    val info = remember { ProblemReport.appInfo(context) }
+    val text = ProblemReport.reportText(note, info, crash?.takeIf { includeCrash })
+    OutlinedTextField(
+        value = note,
+        onValueChange = { note = it.take(ProblemReport.MAX_NOTE) },
+        label = { Text("어떤 문제가 있었나요?") },
+        placeholder = { Text("예: 위젯에서 608번 시간이 안 바뀌어요") },
+        minLines = 3,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (crash != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("마지막 멈춤 기록 함께 보내기", style = MaterialTheme.typography.titleSmall)
+                Help("앱이 멈췄던 위치(오류 종류·코드 줄)예요")
+            }
+            Switch(checked = includeCrash, onCheckedChange = { includeCrash = it })
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { preview = !preview }) { Text(if (preview) "미리 보기 닫기" else "보낼 내용 보기") }
+        androidx.compose.material3.Button(onClick = { ProblemReport.share(context, text, info) }) { Text("보내기") }
+    }
+    if (preview) {
+        Text(
+            text,
+            fontSize = 11.sp,
+            color = TransitColors.SubInk,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(TransitColors.Background).padding(10.dp),
+        )
+    }
+    Help("카카오톡·메일 등 고른 앱으로 보내요. 들어가는 내용: 적은 글, 앱 버전, 휴대폰 모델·안드로이드 버전, (있으면) 마지막 멈춤 기록. 위치·즐겨찾기·검색 기록은 들어가지 않고, 앱이 몰래 보내는 것은 없어요.")
 }
 
 @Composable
