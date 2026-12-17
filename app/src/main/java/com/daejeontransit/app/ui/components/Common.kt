@@ -193,8 +193,16 @@ fun ArrivalRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, color = titleColor)
+            // 제목이 길면 '…'으로 줄이고 저상 표시는 항상 보이게 (예전에는 긴 방면 이름에 밀려 잘렸다)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 if (lowFloor) LowFloorBadge()
             }
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall)

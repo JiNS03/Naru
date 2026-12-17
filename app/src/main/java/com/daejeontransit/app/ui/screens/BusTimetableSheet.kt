@@ -1,5 +1,6 @@
 package com.daejeontransit.app.ui.screens
 
+import com.daejeontransit.app.ui.components.SmoothBottomSheet
 import androidx.compose.runtime.LaunchedEffect
 import com.daejeontransit.app.transitApp
 import com.daejeontransit.app.data.bus.DepartureLearning
@@ -55,11 +56,7 @@ fun BusTimetableSheet(route: BusRoute, today: DayType, nowMinute: Int, onDismiss
     LaunchedEffect(route.id, day) { learned = app.departures.minutes(route.id, day.key) }
     val schedule = route.schedule[day.key] ?: route.schedule["weekday"]
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = TransitColors.Surface,
-    ) {
+    SmoothBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

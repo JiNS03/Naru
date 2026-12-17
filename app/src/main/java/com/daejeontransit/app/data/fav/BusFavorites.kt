@@ -36,6 +36,16 @@ object BusFavorites {
         return arrivingRoute to favorite.title
     }
 
+    /** 사용자 글은 짧게 (위젯·카드 한 줄) */
+    const val MAX_NOTE = 15
+
+    /**
+     * 방향 표시: 사용자가 적은 글이 있으면 그것, 없으면 "OO 방면". 둘 다 없으면 null.
+     * 기점·종점 이름이 화면에서 너무 눈에 띄어, 노선 번호 아래 작은 글로 쓴다.
+     */
+    fun directionLabel(favorite: Favorite, destination: String?): String? =
+        favorite.note.trim().take(MAX_NOTE).ifBlank { null } ?: destination?.takeIf { it.isNotBlank() }?.let { "$it 방면" }
+
     private val ROUTE_TITLE = Regex("""^(.+?)번 · (.+)$""")
 
     /** "급행1", "201" 처럼 화면에 보일 노선 이름. 급행·첨단은 번호 앞에 붙여 같은 번호의 다른 노선과 구분한다. */

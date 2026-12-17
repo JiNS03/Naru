@@ -1,6 +1,8 @@
 package com.daejeontransit.app.data.bus
 
 import com.daejeontransit.app.BuildConfig
+import com.daejeontransit.app.data.directions.PlaceHit
+import com.daejeontransit.app.data.directions.PlaceSearch
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -59,6 +61,22 @@ class BusRepository(private val onFresh: suspend (stopId: String, data: StopArri
         if (!ROUTE_ID.matches(routeId)) return Result.failure(IllegalArgumentException("노선 번호가 올바르지 않아요"))
         if (!isConfigured()) return Result.failure(IllegalStateException("프록시 주소가 설정되지 않았어요 (local.properties)"))
         return runCatching { api.routeBuses(routeId) }
+    }
+
+    private val placeCache = ConcurrentHashMap<String, List<PlaceHit>>()
+
+    /**
+     * 장소 이름 검색. 검색어만 프록시로 보내고(위치는 보내지 않는다) 결과는 앱에서 한 번 더 거른다.
+     * 같은 검색어는 앱이 켜져 있는 동안 다시 묻지 않는다.
+     */
+    suspend fun places(raw: String): Result<List<PlaceHit>> {
+        val q = PlaceSearch.normalize(raw) ?: return Result.success(emptyList())
+        placeCache[q]?.let { return Result.success(it) }
+        if (!isConfigured()) return Result.failure(IllegalStateException("프록시 주소가 설정되지 않았어요 (local.properties)"))
+        return runCatching { PlaceSearch.sanitize(api.places(q).places) }.onSuccess {
+            if (placeCache.size > 100) placeCache.clear()
+            placeCache[q] = it
+        }
     }
 
     companion object {

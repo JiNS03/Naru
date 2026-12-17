@@ -130,6 +130,37 @@ class RaptorEngineTest {
         assertEquals(hms(8, 25), r[0].arriveSec)
     }
 
+    @Test fun `최대 환승을 0번으로 하면 갈아타야 하는 경로는 나오지 않는다`() {
+        val net = sampleNet()
+        // A → S2 는 버스 + 지하철(환승 1번)로만 갈 수 있다
+        assertEquals(1, RaptorEngine.plan(net, at(net, 0), at(net, 3), hms(8, 0), maxTransfers = 1).single().transfers)
+        assertTrue(RaptorEngine.plan(net, at(net, 0), at(net, 3), hms(8, 0), maxTransfers = 0).none { it.transfers > 0 })
+        assertTrue(RaptorEngine.planWithAlternatives(net, at(net, 0), at(net, 3), hms(8, 0), maxTransfers = 0).none { it.transfers > 0 })
+        // 직행(환승 0번)은 그대로 나온다
+        assertEquals(0, RaptorEngine.plan(net, at(net, 0), at(net, 4), hms(8, 0), maxTransfers = 0).single().transfers)
+    }
+
+    @Test fun `환승 지점은 두 번째 탈것을 타는 곳`() {
+        val net = sampleNet()
+        val trip = RaptorEngine.plan(net, at(net, 0), at(net, 3), hms(8, 0)).single()
+        val marks = com.daejeontransit.app.data.directions.DirectionsRepository.transferMarks(trip, net)
+        assertEquals(1, marks.size)
+        assertEquals("S1", marks[0].place)
+        assertEquals("1호선", marks[0].next)
+        assertTrue(marks[0].subway)
+        assertEquals("환승 1 · S1 → 1호선", marks[0].label)
+        assertEquals(net.nodes[2].lat, marks[0].lat, 0.0)
+        assertTrue(com.daejeontransit.app.data.directions.DirectionsRepository.transferMarks(
+            RaptorEngine.plan(net, at(net, 0), at(net, 4), hms(8, 0)).single(), net,
+        ).isEmpty())
+    }
+
+    @Test fun `환승 횟수 범위는 0에서 3`() {
+        assertEquals(1, RaptorEngine.roundsFor(-5))
+        assertEquals(4, RaptorEngine.roundsFor(9))
+        assertEquals(3, RaptorEngine.roundsFor(2))
+    }
+
     @Test fun `가장 빠른 경로보다 5분 안에 도착하는 다른 경로도 보여 준다`() {
         // A(0) → C(1) 직행 버스 셋: 10분, 13분, 30분 (모두 배차 10분, 08:00 출발이면 08:05 탑승)
         val nodes = listOf(node("A", 36.00), node("C", 36.30))

@@ -45,6 +45,14 @@ class Settings(private val context: Context) {
     private val recentKey = stringPreferencesKey("recent_searches")
     private val tabOrderKey = stringPreferencesKey("tab_order")
     private val onboardingKey = booleanPreferencesKey("onboarding_done")
+    private val maxTransfersKey = intPreferencesKey("directions_max_transfers")
+
+    /** 길찾기 최대 환승 횟수 0~3 (기본 3 = 제한 없음, 엔진 최대). 휴대폰에만 저장. */
+    val maxTransfers: Flow<Int> = context.dataStore.data.map { (it[maxTransfersKey] ?: MAX_TRANSFERS).coerceIn(0, MAX_TRANSFERS) }
+
+    suspend fun setMaxTransfers(n: Int) {
+        context.dataStore.edit { it[maxTransfersKey] = n.coerceIn(0, MAX_TRANSFERS) }
+    }
 
     /** 처음 소개(튜토리얼)를 봤는지 */
     val onboardingDone: Flow<Boolean> = context.dataStore.data.map { it[onboardingKey] ?: false }
@@ -188,6 +196,8 @@ class Settings(private val context: Context) {
     }
 
     companion object {
+        /** 길찾기 최대 환승 (RaptorEngine.MAX_TRANSFERS 와 같다) */
+        const val MAX_TRANSFERS = 3
         /** 저장한 마지막 위치를 이만큼만 둔다 (24시간) */
         const val LOCATION_MAX_AGE_MS = 24 * 60 * 60 * 1000L
 

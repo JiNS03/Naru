@@ -5,6 +5,7 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.foundation.border
 import com.daejeontransit.app.ui.components.ExpandableMap
 import com.daejeontransit.app.data.directions.TravelMode
+import com.daejeontransit.app.data.directions.RaptorEngine
 import com.daejeontransit.app.data.directions.LegStatus
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.alpha
@@ -81,6 +82,9 @@ import com.daejeontransit.app.data.directions.LegLine
 import com.daejeontransit.app.data.directions.Leg
 import com.daejeontransit.app.data.directions.Pattern
 import com.daejeontransit.app.data.directions.Place
+import com.daejeontransit.app.data.directions.PlaceSearch
+import com.daejeontransit.app.ui.components.MapPickDialog
+import androidx.compose.runtime.rememberCoroutineScope
 import com.daejeontransit.app.data.directions.PlannedTrip
 import com.daejeontransit.app.data.fav.FavoriteType
 import com.daejeontransit.app.data.location.freshLocation
@@ -98,7 +102,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
-/** 도착지 후보 (지하철역 또는 버스 정류장) */
+/** 도착지 후보 (지하철역, 버스 정류장, 장소 검색 결과, 지도에서 고른 곳) */
 private data class DestOption(val name: String, val sub: String, val lat: Double, val lng: Double, val node: Int)
 
 /** 출발·도착 중 지금 고르고 있는 칸 */
@@ -106,6 +110,13 @@ private enum class Field { ORIGIN, DEST }
 
 /** "지금 위치"를 출발·도착 후보로 쓸 때의 노드 번호 (망에 없는 지점) */
 private const val CURRENT_NODE = -1
+
+/** 장소 검색·지도에서 고른 곳 (망에 없는 지점, 좌표로 걸어서 가까운 정류장·역을 찾는다) */
+private const val PLACE_NODE = -2
+
+/** 지도를 처음 열 위치: 대전시청 */
+private const val CITY_HALL_LAT = 36.3504
+private const val CITY_HALL_LNG = 127.3845
 
 /**
  * 앱 안 길찾기: 출발지(기본은 지금 위치)에서 도착지까지 버스·지하철 경로 후보를 보여 준다.
@@ -117,6 +128,9 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
     val app = context.transitApp
     var query by rememberSaveable { mutableStateOf("") }
     var options by remember { mutableStateOf(emptyList<DestOption>()) }
+    var placeOptions by remember { mutableStateOf(emptyList<DestOption>()) }
+    var placeNote by remember { mutableStateOf<String?>(null) }
+    var mapPickFor by remember { mutableStateOf<Field?>(null) }
     var favOptions by remember { mutableStateOf(emptyList<DestOption>()) }
     /** null 이면 지금 위치 */
     var originPick by remember { mutableStateOf<DestOption?>(null) }
@@ -130,6 +144,8 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
     var precise by remember { mutableStateOf(hasFineLocation(context)) }
     var trips by remember { mutableStateOf<List<PlannedTrip>?>(null) }
     var mode by rememberSaveable { mutableStateOf(TravelMode.ALL) }
+    /** 최대 환승 횟수 (설정에 저장, 기본 제한 없음) */
+    val maxTransfers by app.settings.maxTransfers.collectAsState(initial = RaptorEngine.MAX_TRANSFERS)
     /** 목록 위 지도에 보여 줄 경로 (카드를 누르기 전에도 지도가 보이게) */
     var preview by remember { mutableStateOf(0) }
     var previewLines by remember { mutableStateOf(emptyList<LegLine>()) }
@@ -139,6 +155,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
     var ready by remember { mutableStateOf<Boolean?>(null) }
     var locateTick by remember { mutableStateOf(0) }
     val favorites by app.favorites.favorites.collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         hasPermission = result.values.any { it } || hasCoarseLocation(context)
@@ -201,18 +218,37 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
         options = stationHits + stopHits
     }
 
+    // 장소 이름 검색 (가게·건물·학교 등). 입력이 멈추고 0.5초 뒤, 검색어만 프록시로 보낸다.
+    LaunchedEffect(query) {
+        placeOptions = emptyList()
+        placeNote = null
+        if (PlaceSearch.normalize(query) == null) return@LaunchedEffect
+        delay(500)
+        app.bus.places(query)
+            .onSuccess { hits ->
+                placeOptions = hits.map { h ->
+                    DestOption(h.name, listOf(h.category, h.address).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { "장소" }, h.lat, h.lng, PLACE_NODE)
+                }
+            }
+            .onFailure { placeNote = "장소 검색을 지금 쓸 수 없어요. 역·정류장으로 찾거나 지도에서 골라 주세요." }
+    }
+
     // 실제 출발·도착 지점. "지금 위치"는 받은 좌표로 바꿔 넣는다.
     val from: DestOption? = originPick ?: currentOption()
     val to: DestOption? = dest?.let { if (it.node == CURRENT_NODE) currentOption() else it }
 
     // 출발·도착이 정해지면 경로를 계산한다. 지금 위치는 30m 정도 움직였을 때만 다시 계산한다.
     fun keyOf(o: DestOption?): String? = o?.let {
-        if (it.node == CURRENT_NODE) "cur:${(it.lat * 3000).toInt()},${(it.lng * 3000).toInt()}" else "n:${it.node}"
+        when {
+            it.node == CURRENT_NODE -> "cur:${(it.lat * 3000).toInt()},${(it.lng * 3000).toInt()}"
+            it.node < 0 -> "p:${it.lat},${it.lng}"
+            else -> "n:${it.node}"
+        }
     }
-    LaunchedEffect(keyOf(from), keyOf(to), mode) {
+    LaunchedEffect(keyOf(from), keyOf(to), mode, maxTransfers) {
         val o = from ?: return@LaunchedEffect
         val d = to ?: return@LaunchedEffect
-        if (o.node != CURRENT_NODE && o.node == d.node) { trips = emptyList(); return@LaunchedEffect }
+        if (o.node >= 0 && o.node == d.node) { trips = emptyList(); return@LaunchedEffect }
         planning = true
         selected = null
         preview = 0
@@ -221,6 +257,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
             Place(d.lat, d.lng, d.name, d.node.takeIf { it >= 0 }),
             LocalDateTime.now(),
             mode,
+            maxTransfers,
         )
         planning = false
     }
@@ -238,6 +275,26 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
         query = ""
         trips = null
         editing = if (wasOrigin && dest == null) Field.DEST else null
+    }
+
+    mapPickFor?.let { field ->
+        val start = (if (field == Field.ORIGIN) originPick else dest)?.takeIf { it.node != CURRENT_NODE }
+            ?.let { it.lat to it.lng } ?: myLoc ?: (CITY_HALL_LAT to CITY_HALL_LNG)
+        MapPickDialog(
+            startLat = start.first,
+            startLng = start.second,
+            title = if (field == Field.ORIGIN) "출발할 곳 고르기" else "도착할 곳 고르기",
+            onDismiss = { mapPickFor = null },
+            onPick = { lat, lng ->
+                mapPickFor = null
+                scope.launch {
+                    // 가까운 정류장 이름을 붙여 어디인지 알아보기 쉽게 한다.
+                    val near = app.busNetwork.nearby(lat, lng, 500.0).firstOrNull()
+                    editing = field
+                    pick(DestOption("지도에서 고른 곳", near?.let { "${it.first.name} 근처" } ?: "지도에서 고른 위치", lat, lng, PLACE_NODE))
+                }
+            },
+        )
     }
 
     val sel = selected?.let { trips?.getOrNull(it) }
@@ -284,7 +341,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                         ThinDivider()
                         EndpointRow(
                             label = "도착",
-                            value = dest?.name ?: "도착할 역이나 정류장",
+                            value = dest?.name ?: "도착할 곳",
                             sub = dest?.sub,
                             active = editing == Field.DEST,
                             placeholder = dest == null,
@@ -318,6 +375,10 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     onSelect = { mode = it },
                 )
             }
+            item {
+                // 최대 환승 횟수: 고르면 그 안에서만 경로를 찾는다 (이 휴대폰에 기억)
+                TransferLimitRow(maxTransfers) { n -> scope.launch { app.settings.setMaxTransfers(n) } }
+            }
         }
         if (editing != null) {
             item {
@@ -328,7 +389,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     trailingIcon = {
                         if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, contentDescription = "검색어 지우기") }
                     },
-                    placeholder = { Text(if (editing == Field.ORIGIN) "출발할 역이나 정류장" else "도착할 역이나 정류장") },
+                    placeholder = { Text(if (editing == Field.ORIGIN) "출발할 곳 (장소·역·정류장)" else "도착할 곳 (장소·역·정류장)") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
@@ -341,10 +402,31 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     }
                 }
             }
+            if (BuildConfig.KAKAO_NATIVE_APP_KEY.isNotBlank()) {
+                item {
+                    OptionRow(DestOption("지도에서 고르기", "지도를 움직여 원하는 곳을 찍어요", 0.0, 0.0, PLACE_NODE)) {
+                        mapPickFor = editing
+                    }
+                }
+            }
             val list = if (query.isBlank()) favOptions else options
             if (query.isBlank() && list.isNotEmpty()) item { SectionLabel("즐겨찾기 정류장") }
-            if (query.isNotBlank() && list.isEmpty()) item { Text("맞는 역이나 정류장이 없어요.", color = TransitColors.SubInk) }
+            if (query.isNotBlank() && list.isEmpty() && placeOptions.isEmpty()) {
+                item { Text("맞는 역이나 정류장이 없어요. 장소 이름으로도 찾아봐요.", color = TransitColors.SubInk) }
+            }
+            if (query.isNotBlank() && list.isNotEmpty()) item { SectionLabel("역·정류장") }
             items(list, key = { "${editing}-${it.node}" }) { o -> OptionRow(o) { pick(o) } }
+            if (query.isNotBlank() && placeOptions.isNotEmpty()) {
+                item { SectionLabel("장소") }
+                items(placeOptions, key = { "${editing}-place-${it.name}-${it.lat}-${it.lng}" }) { o -> OptionRow(o) { pick(o) } }
+                item {
+                    Text(
+                        "장소는 카카오 장소 검색으로 찾아요. 검색어만 보내고 내 위치는 보내지 않아요.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            placeNote?.let { item { Text(it, style = MaterialTheme.typography.bodySmall, color = TransitColors.SubInk) } }
         } else {
             when {
                 from == null -> item { Text("출발 위치를 찾는 중…", color = TransitColors.SubInk) }
@@ -352,7 +434,16 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                 planning -> item { Text("경로를 찾는 중…", color = TransitColors.SubInk) }
                 trips.isNullOrEmpty() -> item {
                     TransitCard {
-                        Text("지금은 갈 수 있는 대중교통 경로를 못 찾았어요", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            if (maxTransfers < RaptorEngine.MAX_TRANSFERS) "${transferLabel(maxTransfers)}로는 갈 수 있는 경로를 못 찾았어요"
+                            else "지금은 갈 수 있는 대중교통 경로를 못 찾았어요",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        if (maxTransfers < RaptorEngine.MAX_TRANSFERS) {
+                            TextButton(onClick = { scope.launch { app.settings.setMaxTransfers(maxTransfers + 1) } }) {
+                                Text("환승을 ${maxTransfers + 1}번까지 늘려서 찾기")
+                            }
+                        }
                         Text("운행이 끝났거나, 대전 밖이거나, 정류장에서 너무 멀 수 있어요.", style = MaterialTheme.typography.bodySmall)
                         OutlinedButton(onClick = { openKakaoRoute(context, to.name, to.lat, to.lng) }) { Text("카카오맵으로 찾기") }
                     }
@@ -364,7 +455,10 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     if (BuildConfig.KAKAO_NATIVE_APP_KEY.isNotBlank() && previewMapError == null && previewLines.isNotEmpty()) {
                         item(key = "preview-map") {
                             ExpandableMap(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(16.dp))) { m ->
-                                TripMap(lines = previewLines, onError = { previewMapError = it }, modifier = m)
+                                TripMap(
+                                    lines = previewLines, onError = { previewMapError = it }, modifier = m,
+                                    transfers = previewTrip?.let { DirectionsRepository.transferMarks(it.itinerary, it.network) }.orEmpty(),
+                                )
                             }
                         }
                     }
@@ -380,7 +474,7 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                     }
                     item {
                         Text(
-                            "버스 시간은 배차 간격으로 추정해요. 첫 버스는 경로를 열면 실시간으로 보여 줘요.",
+                            "버스 시간은 대전시 운행시간표로 계산해요 (시간표가 없는 노선은 배차 간격으로 추정). 첫 버스는 경로를 열면 실시간으로 보여 줘요.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -388,6 +482,26 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** 0 → "환승 없이", 1~2 → "환승 N번까지", 최대 → "환승 제한 없음" */
+private fun transferLabel(n: Int): String = when {
+    n <= 0 -> "환승 없이"
+    n >= RaptorEngine.MAX_TRANSFERS -> "환승 제한 없음"
+    else -> "환승 ${n}번까지"
+}
+
+/** 최대 환승 횟수 고르기: 제한 없음 / 2번 / 1번 / 환승 없이 */
+@Composable
+private fun TransferLimitRow(selected: Int, onSelect: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("최대 환승", style = MaterialTheme.typography.labelMedium, color = TransitColors.SubInk)
+        Segmented(
+            listOf(RaptorEngine.MAX_TRANSFERS to "제한 없음", 2 to "2번", 1 to "1번", 0 to "환승 없이"),
+            selected.coerceIn(0, RaptorEngine.MAX_TRANSFERS),
+            onSelect = onSelect,
+        )
     }
 }
 
@@ -714,7 +828,7 @@ private fun TripDetail(
         if (BuildConfig.KAKAO_NATIVE_APP_KEY.isNotBlank() && mapError == null && lines.isNotEmpty()) {
             item {
                 ExpandableMap(Modifier.padding(start = 8.dp).fillMaxWidth().height(260.dp).clip(RoundedCornerShape(16.dp))) { m ->
-                    TripMap(lines = lines, onError = { mapError = it }, modifier = m)
+                    TripMap(lines = lines, onError = { mapError = it }, modifier = m, transfers = DirectionsRepository.transferMarks(trip.itinerary, trip.network))
                 }
             }
         }

@@ -238,23 +238,29 @@ private fun AppContent(startRoute: String, deepLink: Intent?, onDeepLinkHandled:
                     val dir = entry.arguments?.getString("dir")?.let { runCatching { Direction.valueOf(it) }.getOrNull() }
                     SubwayScreen(initialStation = station, initialDirection = dir)
                 }
-                composable("stop/{stopId}") { entry ->
+                composable(
+                    "stop/{stopId}?route={route}",
+                    arguments = listOf(navArgument("route") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                ) { entry ->
                     val stopId = entry.arguments?.getString("stopId").orEmpty()
                     StopScreen(
                         stopId = stopId,
                         onBack = { nav.popBackStack() },
                         onOpenRoute = { routeId -> nav.navigate("route/$routeId?from=$stopId") },
+                        focusRoute = entry.arguments?.getString("route")?.takeIf { ROUTE_ID.matches(it) },
                     )
                 }
                 composable(
                     "route/{routeId}?from={from}",
                     arguments = listOf(navArgument("from") { type = NavType.StringType; nullable = true; defaultValue = null }),
                 ) { entry ->
+                    val routeId = entry.arguments?.getString("routeId").orEmpty()
                     RouteScreen(
-                        routeId = entry.arguments?.getString("routeId").orEmpty(),
+                        routeId = routeId,
                         fromStop = entry.arguments?.getString("from"),
                         onBack = { nav.popBackStack() },
-                        onOpenStop = { nav.navigate("stop/$it") },
+                        // 노선에서 정류장을 열면 그 노선을 기억해 '이 노선만 즐겨찾기'를 할 수 있게
+                        onOpenStop = { nav.navigate("stop/$it" + if (ROUTE_ID.matches(routeId)) "?route=$routeId" else "") },
                     )
                 }
             }
@@ -270,4 +276,5 @@ private fun TabLabel(text: String) {
 
 /** 외부에서 넘어온 값 검증: 정류장 번호 5자리(표지판) 또는 7자리(정류소ID), 역 이름은 한글·숫자 12자까지 */
 private val DEEP_STOP_ID = Regex("""^(\d{5}|\d{7})$""")
+private val ROUTE_ID = Regex("""^\d{8}$""")
 private val DEEP_STATION = Regex("""^[가-힣0-9]{1,12}$""")

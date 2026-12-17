@@ -27,7 +27,12 @@ class TransitApp : Application() {
     val favorites by lazy { FavoriteRepository(AppDatabase.get(this).favoriteDao()) }
     /** 실제 출발 시각 기록 (휴대폰 안에만) */
     val departures by lazy { DepartureLog(this) }
-    val bus by lazy { BusRepository { stopId, data -> departures.observe(stopId, data) { timetables.dayTypeFor(it).key } } }
+    val bus by lazy {
+        BusRepository { stopId, data ->
+            departures.observe(stopId, data) { timetables.dayTypeFor(it).key }
+            WidgetUpdater.nudge(this)
+        }
+    }
     val busNetwork by lazy { BusNetworkRepository(this) }
     /** 저상버스 차량 목록 (앱 내장) */
     val vehicles by lazy { BusVehicles(this) }

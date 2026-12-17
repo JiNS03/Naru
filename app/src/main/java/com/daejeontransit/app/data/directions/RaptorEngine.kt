@@ -186,6 +186,11 @@ object RaptorEngine {
     const val WALK_DETOUR = 1.3
     const val MAX_ACCESS_M = 900.0
     const val MAX_ROUNDS = 4 // 최대 탈것 4번 = 환승 3번
+    /** 사용자가 고를 수 있는 최대 환승 횟수 (탈것 [MAX_ROUNDS] 번) */
+    const val MAX_TRANSFERS = MAX_ROUNDS - 1
+
+    /** 환승 [maxTransfers] 번까지 = 탈것 (환승 + 1) 번. 0 이면 한 번에 가는 것만. */
+    fun roundsFor(maxTransfers: Int): Int = (maxTransfers.coerceIn(0, MAX_TRANSFERS) + 1)
     const val TRANSFER_BUFFER_SEC = 30
     /** 이 거리보다 가까우면 걷기만 하는 경로도 후보로 넣는다 */
     const val MAX_WALK_ONLY_M = 2500.0
@@ -229,8 +234,10 @@ object RaptorEngine {
         slackSec: Int = ALTERNATIVE_SLACK_SEC,
         maxResults: Int = 8,
         maxRuns: Int = 10,
+        /** 최대 환승 횟수 (0 ~ [MAX_TRANSFERS]) */
+        maxTransfers: Int = MAX_TRANSFERS,
     ): List<Itinerary> {
-        val base = plan(net, origin, destination, departSec, mode = mode)
+        val base = plan(net, origin, destination, departSec, mode = mode, maxTransfers = maxTransfers)
         if (base.isEmpty()) return base
         fun combo(it: Itinerary) = it.legs.filterIsInstance<Leg.Ride>().map { r -> r.pattern }
         val limit = base.minOf { it.arriveSec } + slackSec
@@ -246,7 +253,7 @@ object RaptorEngine {
                 val excluded = setOf(p)
                 if (!tried.add(excluded)) continue
                 runs++
-                plan(net, origin, destination, departSec, mode = mode, excluded = excluded)
+                plan(net, origin, destination, departSec, mode = mode, excluded = excluded, maxTransfers = maxTransfers)
                     .filter { it.arriveSec <= limit }
                     .forEach { alt ->
                         if (found.size < maxResults && found.putIfAbsent(combo(alt), alt) == null) queue.addLast(alt)
@@ -268,7 +275,10 @@ object RaptorEngine {
         mode: TravelMode = TravelMode.ALL,
         /** 이번 탐색에서 타지 않을 계통 (다른 경로 찾기에 쓴다) */
         excluded: Set<Int> = emptySet(),
+        /** 최대 환승 횟수. 라운드(탈것 수)를 여기까지만 돌려서, 넘는 경로는 아예 만들지 않는다. */
+        maxTransfers: Int = MAX_TRANSFERS,
     ): List<Itinerary> {
+        val rounds = roundsFor(maxTransfers)
         val n = net.nodes.size
         val usable = BooleanArray(net.patterns.size) { mode.allows(net.patterns[it]) && it !in excluded }
         val inf = Int.MAX_VALUE
@@ -303,7 +313,7 @@ object RaptorEngine {
         var bestTarget = inf
         fun targetBound(): Int = bestTarget
 
-        for (k in 1..MAX_ROUNDS) {
+        for (k in 1..rounds) {
             val prev = best[k - 1]
             val cur = best[k]
             val newMarked = BooleanArray(n)
@@ -378,7 +388,7 @@ object RaptorEngine {
 
         val results = mutableListOf<Itinerary>()
         var bestSoFar = inf
-        for (k in 1..MAX_ROUNDS) {
+        for (k in 1..rounds) {
             var bestNode = -1
             var bestArr = inf
             for ((node, sec) in egress) {

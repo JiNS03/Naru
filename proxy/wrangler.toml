@@ -16,3 +16,4 @@ ARRIVE_OPERATION = "getArrInfoByStopID"
 # 비밀 값은 여기 적지 말고 아래 명령으로 넣는다.
 #   npx wrangler secret put SERVICE_KEY   (공공데이터포털 '일반 인증키(Decoding)')
 #   npx wrangler secret put APP_TOKEN     (앱 local.properties 의 proxy.appToken 과 같은 값)
+#   npx wrangler secret put KAKAO_REST_KEY (카카오 개발자 콘솔 > 앱 키 > REST API 키. 길찾기 장소 검색용, 없으면 장소 검색만 꺼진다)

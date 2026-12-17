@@ -205,9 +205,10 @@ private fun Page(art: @Composable () -> Unit, title: String, body: String) {
 /** 1장: 노선 위로 버스와 지하철이 오가는 그림 */
 @Composable
 private fun WelcomeArt(active: Boolean) {
-    val t by rememberInfiniteTransition(label = "welcome").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(3600, easing = LinearEasing)), label = "t",
-    )
+    // 버스·지하철이 따로 한 방향으로 계속 달린다. 끝에 닿으면 순간이동하지 않고 흐려졌다가 출발점에서 다시 나타난다.
+    val loop = rememberInfiniteTransition(label = "welcome")
+    val t by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(4800, easing = LinearEasing)), label = "bus")
+    val st by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(3900, easing = LinearEasing)), label = "subway")
     val bus = TransitColors.Primary
     val subway = TransitColors.Line1
     val track = TransitColors.Track
@@ -232,14 +233,28 @@ private fun WelcomeArt(active: Boolean) {
             }
             // 움직이는 버스 점 (곡선을 따라)
             val pm = PathMeasure().apply { setPath(busPath, false) }
-            val pos = pm.getPosition(pm.length * (if (active) t else 0.3f))
-            drawCircle(bus, 15.dp.toPx(), pos)
-            drawCircle(surface, 6.dp.toPx(), pos)
-            // 지하철은 반대로
-            val sx = w * (0.05f + 0.9f * (1f - (if (active) (t * 1.3f) % 1f else 0.6f)))
-            drawRoundRect(subway, topLeft = Offset(sx - 22.dp.toPx(), y - 11.dp.toPx()), size = androidx.compose.ui.geometry.Size(44.dp.toPx(), 22.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(11.dp.toPx()))
+            val bt = if (active) t else 0.3f
+            val pos = pm.getPosition(pm.length * bt)
+            val busAlpha = if (active) edgeFade(bt) else 1f
+            drawCircle(bus.copy(alpha = busAlpha), 15.dp.toPx(), pos)
+            drawCircle(surface.copy(alpha = busAlpha), 6.dp.toPx(), pos)
+            // 지하철은 오른쪽에서 왼쪽으로
+            val sp = if (active) st else 0.4f
+            val sx = w * (0.95f - 0.9f * sp)
+            drawRoundRect(
+                subway.copy(alpha = if (active) edgeFade(sp) else 1f),
+                topLeft = Offset(sx - 22.dp.toPx(), y - 11.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(44.dp.toPx(), 22.dp.toPx()),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(11.dp.toPx()),
+            )
         }
     }
+}
+
+/** 0~1 진행에서 양 끝 12%는 부드럽게 흐려진다 (반복 지점이 끊겨 보이지 않게). */
+private fun edgeFade(p: Float): Float {
+    val e = (minOf(p, 1f - p) / 0.12f).coerceIn(0f, 1f)
+    return e * e * (3f - 2f * e)
 }
 
 /** 2장: 즐겨찾기 카드에 별이 '톡' 켜지는 그림 */
