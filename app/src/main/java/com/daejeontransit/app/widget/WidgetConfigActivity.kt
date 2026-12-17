@@ -238,6 +238,7 @@ private fun WidgetConfigScreen(
     var kind by remember { mutableStateOf(initial.kind) }
     var title by remember { mutableStateOf(initial.title) }
     var showTime by remember { mutableStateOf(initial.showTime) }
+    var showTitle by remember { mutableStateOf(initial.showTitle) }
     var bgOpacity by remember { mutableStateOf(initial.bgOpacity) }
     var textTone by remember { mutableStateOf(initial.textTone) }
     var maxItems by remember { mutableStateOf(initial.maxItems) }
@@ -248,7 +249,7 @@ private fun WidgetConfigScreen(
         if (source == WidgetSource.GROUP && groupId == null) groupId = groups.firstOrNull()?.id
     }
 
-    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, bgOpacity, textTone, maxItems, theme)
+    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, showTitle, bgOpacity, textTone, maxItems, theme)
     val preview = config.select(favorites)
     val canSave = loaded && when (source) {
         WidgetSource.GROUP -> groupId != null
@@ -315,13 +316,24 @@ private fun WidgetConfigScreen(
             }
             item { Label("위젯 이름") }
             item {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it.take(WidgetConfig.MAX_TITLE) },
-                    placeholder = { Text(config.copy(title = "").header(groups)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("위젯 이름 보이기", style = MaterialTheme.typography.titleSmall)
+                        Text("끄면 위쪽에 새로고침 버튼만 남아요", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = showTitle, onCheckedChange = { showTitle = it })
+                }
+            }
+            if (showTitle) {
+                item {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it.take(WidgetConfig.MAX_TITLE) },
+                        placeholder = { Text(config.copy(title = "").header(groups)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -368,14 +380,14 @@ private fun WidgetConfigScreen(
             item { Label("최대 개수") }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0, 1, 2, 3, 4, 6).forEach { n ->
+                    listOf(0, 1, 2, 3, 4, 5, 6, 8, 10).forEach { n ->
                         FilterChip(selected = maxItems == n, onClick = { maxItems = n }, label = { Text(if (n == 0) "자동" else "${n}개") })
                     }
                 }
                 Text(
-                    (sizeCapacity?.let { "지금 위젯 크기에는 최대 ${it}개가 들어가요. " } ?: "") +
-                        "자동이면 크기에 맞춰 보여 주고, 고른 것이 적으면 글자를 키워 크게 보여 줘요. " +
-                        "위젯 크기를 바꾸면 그에 맞게 다시 배치돼요.",
+                    (sizeCapacity?.let { "지금 위젯 크기에는 글자를 줄이지 않고 ${it}개가 들어가요. " } ?: "") +
+                        "자동이면 고른 것을 모두 보여 줘요. 고른 개수가 자리보다 많으면 글자를 조금 줄여 맞추고, " +
+                        "그래도 넘치면 큰 위젯은 위아래로 밀어서, 작은 위젯은 ‹ › 를 눌러 넘겨 봐요.",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -383,7 +395,7 @@ private fun WidgetConfigScreen(
             item { Label("미리보기") }
             item {
                 val shown = (sizeCapacity ?: 3).let { cap -> if (maxItems > 0) minOf(cap, maxItems) else cap }
-                WidgetPreview(config.header(groups), preview.take(shown.coerceAtMost(4)).map { it.title }, bgOpacity, textTone, showTime, theme)
+                WidgetPreview(if (showTitle) config.header(groups) else "", preview.take(shown.coerceAtMost(4)).map { it.title }, bgOpacity, textTone, showTime, theme)
             }
             item {
                 Text(

@@ -16,6 +16,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import androidx.compose.runtime.mutableIntStateOf
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -81,6 +83,12 @@ val LocalRequestNotifications = staticCompositionLocalOf<() -> Unit> { {} }
 class MainActivity : ComponentActivity() {
     private var pendingDeepLink by mutableStateOf<Intent?>(null)
 
+    /** 홈 화면으로 나간 시각 (기기 켜진 뒤 경과 ms). 0 이면 아직 안 나감. */
+    private var stoppedAt = 0L
+
+    /** 오래 쉬었다 돌아오면 늘어난다 → 첫 화면으로 되돌린다 */
+    private var resetTick by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 위젯 설정이 같은 작업에 떠 있으면 닫고 앱 화면을 보여 준다.
@@ -100,8 +108,24 @@ class MainActivity : ComponentActivity() {
                 else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            TransitTheme(dark = dark) { AppRoot(pendingDeepLink) { pendingDeepLink = null } }
+            TransitTheme(dark = dark) { AppRoot(pendingDeepLink, resetTick) { pendingDeepLink = null } }
         }
+    }
+
+    /**
+     * 홈 화면으로 나갔다가 [RESET_AFTER_MS] 넘게 지나 돌아오면 보던 화면 대신 첫 화면(시작 탭)을 보여 준다.
+     * 잠깐 다른 앱을 보고 오면 보던 화면 그대로.
+     */
+    override fun onStart() {
+        super.onStart()
+        if (stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt >= RESET_AFTER_MS) resetTick++
+        stoppedAt = 0
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // 설정 화면 회전 등으로 다시 만들어질 때는 세지 않는다
+        if (!isChangingConfigurations) stoppedAt = SystemClock.elapsedRealtime()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -114,6 +138,11 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_STATION = "open_station"
         const val EXTRA_DIRECTION = "open_direction"
         const val EXTRA_STOP_ID = "open_stop_id"
+        /** 열 탭 (위젯을 누르면 "favorites") */
+        const val EXTRA_TAB = "open_tab"
+
+        /** 이만큼 넘게 밖에 있다 돌아오면 첫 화면으로 (10분) */
+        const val RESET_AFTER_MS = 10 * 60_000L
     }
 }
 
@@ -146,7 +175,7 @@ private fun NavHostController.openSubway(station: String, direction: Direction?)
     }
 
 @Composable
-private fun AppRoot(deepLink: Intent?, onDeepLinkHandled: () -> Unit) {
+private fun AppRoot(deepLink: Intent?, resetTick: Int, onDeepLinkHandled: () -> Unit) {
     val context = LocalContext.current
     // 설정에서 고른 시작 화면. 읽기 전에는 아무것도 그리지 않는다 (아주 짧음).
     val startTab by produceState<StartTab?>(null) { value = context.transitApp.settings.startTabNow() }
@@ -157,12 +186,12 @@ private fun AppRoot(deepLink: Intent?, onDeepLinkHandled: () -> Unit) {
     when (onboarded) {
         null -> return
         false -> OnboardingScreen(onFinish = { scope.launch { context.transitApp.settings.setOnboardingDone(true) } })
-        true -> AppContent(start.route, deepLink, onDeepLinkHandled)
+        true -> AppContent(start.route, deepLink, resetTick, onDeepLinkHandled)
     }
 }
 
 @Composable
-private fun AppContent(startRoute: String, deepLink: Intent?, onDeepLinkHandled: () -> Unit) {
+private fun AppContent(startRoute: String, deepLink: Intent?, resetTick: Int, onDeepLinkHandled: () -> Unit) {
     val nav = rememberNavController()
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -172,8 +201,15 @@ private fun AppContent(startRoute: String, deepLink: Intent?, onDeepLinkHandled:
         ) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    LaunchedEffect(deepLink) {
+    // 오래 쉬었다 돌아오면 먼저 첫 화면으로, 그다음 넘어온 요청(위젯 등)을 처리한다 (한 곳에서 순서대로).
+    var handledReset by remember { mutableIntStateOf(resetTick) }
+    LaunchedEffect(deepLink, resetTick) {
+        if (resetTick != handledReset) {
+            handledReset = resetTick
+            nav.openTab(startRoute)
+        }
         val i = deepLink ?: return@LaunchedEffect
+        i.getStringExtra(MainActivity.EXTRA_TAB)?.takeIf { it in tabsByRoute }?.let { nav.openTab(it) }
         // 이 화면은 다른 앱도 열 수 있어서, 넘어온 값이 정류장 번호·역 이름 형식일 때만 쓴다
         // (그대로 이동 경로에 넣으면 "/" 같은 글자로 다른 화면 경로를 만들 수 있다).
         i.getStringExtra(MainActivity.EXTRA_STOP_ID)?.takeIf { DEEP_STOP_ID.matches(it) }?.let { nav.navigate("stop/$it") }

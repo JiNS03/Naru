@@ -57,6 +57,8 @@ data class WidgetConfig(
     /** 비우면 자동 ("즐겨찾기" 또는 그룹 이름) */
     val title: String = "",
     val showTime: Boolean = true,
+    /** 위젯 이름(머리글 제목)을 보일지. 끄면 새로고침 버튼만 남는다. */
+    val showTitle: Boolean = true,
     /** 배경 불투명도 0(배경 없음)~100(불투명) */
     val bgOpacity: Int = 100,
     val textTone: WidgetTextTone = WidgetTextTone.AUTO,
@@ -102,6 +104,7 @@ data class WidgetConfig(
         p[KIND] = kind.name
         p[TITLE] = title.trim().take(MAX_TITLE)
         p[SHOW_TIME] = showTime
+        p[SHOW_TITLE] = showTitle
         p[BG_OPACITY] = bgOpacity.coerceIn(0, 100)
         p[TEXT_TONE] = textTone.name
         p[MAX_ITEMS] = maxItems.coerceIn(0, MAX_ROWS)
@@ -119,6 +122,13 @@ data class WidgetConfig(
         private val KIND = stringPreferencesKey("widget_kind")
         private val TITLE = stringPreferencesKey("widget_title")
         private val SHOW_TIME = booleanPreferencesKey("widget_show_time")
+        private val SHOW_TITLE = booleanPreferencesKey("widget_show_title")
+
+        /** 작은 위젯에서 지금 보고 있는 쪽 (설정 값 아님, ‹ › 로 바뀐다) */
+        val PAGE = intPreferencesKey("widget_page")
+
+        /** 새로고침 중 표시 (설정 값 아님) */
+        val REFRESHING = booleanPreferencesKey("widget_refreshing")
         private val BG_OPACITY = intPreferencesKey("widget_bg_opacity")
         private val TEXT_TONE = stringPreferencesKey("widget_text_tone")
         private val MAX_ITEMS = intPreferencesKey("widget_max_items")
@@ -132,13 +142,14 @@ data class WidgetConfig(
             kind = p[KIND]?.let { runCatching { WidgetKind.valueOf(it) }.getOrNull() } ?: WidgetKind.ALL,
             title = p[TITLE].orEmpty().take(MAX_TITLE),
             showTime = p[SHOW_TIME] ?: true,
+            showTitle = p[SHOW_TITLE] ?: true,
             bgOpacity = (p[BG_OPACITY] ?: 100).coerceIn(0, 100),
             textTone = p[TEXT_TONE]?.let { runCatching { WidgetTextTone.valueOf(it) }.getOrNull() } ?: WidgetTextTone.AUTO,
             maxItems = (p[MAX_ITEMS] ?: 0).coerceIn(0, MAX_ROWS),
             theme = p[THEME]?.let { runCatching { WidgetTheme.valueOf(it) }.getOrNull() } ?: WidgetTheme.AUTO,
         )
 
-        /** 위젯 한 개에 보이는 최대 줄 수 (가장 큰 크기 기준) */
-        const val MAX_ROWS = 6
+        /** 위젯 하나에 넣을 수 있는 최대 개수 (넘치면 큰 위젯은 위아래로 밀고, 작은 위젯은 ‹ › 로 넘긴다) */
+        const val MAX_ROWS = 10
     }
 }
