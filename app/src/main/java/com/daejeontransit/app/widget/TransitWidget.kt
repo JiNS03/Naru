@@ -129,13 +129,13 @@ internal fun WidgetContent(context: Context, state: WidgetState, screen: Int, pa
     // 깔아서, '배경 없음'이 '반투명'처럼 보였다. 배경 없음이면 완전히 투명한 색을 위젯 배경으로 직접 준다.
     val base = GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(22.dp)
     Column(
-        // 위젯을 누르면 앱의 즐겨찾기 화면 (새로고침은 오른쪽 위 ↻ 버튼)
+        // 위젯을 누르면: 화면이 여러 개면 다음 화면, 하나뿐이면 앱 (제목을 누르면 언제나 앱, ↻ 는 새로고침)
         base.background(c.bg ?: GlanceColor(Color.Transparent))
             .padding(horizontal = if (strip) 10.dp else 14.dp, vertical = if (strip) 6.dp else 10.dp)
-            .clickable(actionStartActivity(tabIntent(context, state.openTab))),
+            .clickable(if (plan.pages > 1) actionRunCallback<PageAction>() else actionStartActivity(tabIntent(context, state.openTab))),
         verticalAlignment = if (strip) Alignment.CenterVertically else Alignment.Top,
     ) {
-        if (plan.header) Header(state, c, size.width.value - 28f, m, refreshing)
+        if (plan.header) Header(state, c, size.width.value - 28f, m, refreshing, tabIntent(context, state.openTab))
         if (state.rows.isEmpty()) {
             Spacer(GlanceModifier.height(6.dp))
             Text(
@@ -184,7 +184,7 @@ private fun PageDots(plan: WidgetLayout.Plan, c: WColors, heightDp: Float) {
 }
 
 @Composable
-private fun Header(state: WidgetState, c: WColors, width: Float, m: TextMeasure, refreshing: Boolean) {
+private fun Header(state: WidgetState, c: WColors, width: Float, m: TextMeasure, refreshing: Boolean, open: Intent) {
     val time = when {
         refreshing -> "갱신 중…"
         state.showTime -> "↻ ${state.updatedAt}"
@@ -193,15 +193,17 @@ private fun Header(state: WidgetState, c: WColors, width: Float, m: TextMeasure,
     // 새로고침 버튼: 누르기 쉽게 위아래·옆 여백을 넉넉히(약 40dp 높이)
     val buttonW = m.w(time, 12f) + 20f
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // 제목 줄(↻ 왼쪽)을 누르면 앱. 누르기 쉽게 위아래 여백을 ↻ 버튼과 같게.
+        val openApp = GlanceModifier.defaultWeight().padding(vertical = 8.dp).clickable(actionStartActivity(open))
         if (state.showTitle) {
             Text(
                 m.fit(state.header, width - buttonW - 4f, 13f),
                 style = TextStyle(color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1,
-                modifier = GlanceModifier.defaultWeight(),
+                modifier = openApp,
             )
         } else {
-            Spacer(GlanceModifier.defaultWeight())
+            Spacer(openApp)
         }
         Box(
             GlanceModifier.padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp)

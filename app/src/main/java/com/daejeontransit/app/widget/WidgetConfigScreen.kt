@@ -214,7 +214,7 @@ internal fun WidgetConfigScreen(
                     if (screens > 1 || screen > 1) {
                         Spacer(Modifier.height(4.dp))
                         Text("보일 줄 ${itemCount}개 → 한 화면 ${perScreen}개씩 ${screens}화면", style = MaterialTheme.typography.titleSmall)
-                        Hint("위젯 아래 점(● ○)을 누르면 다음 화면으로 넘어가요. 모든 휴대폰에서 돼요.")
+                        Hint("위젯을 누르면 다음 화면으로 넘어가요(아래 점 ● ○ 이 몇 번째인지 알려 줘요). 앱은 제목 줄을 누르면 열려요. 모든 휴대폰에서 돼요.")
                         // 선택: 삼성 One UI 의 위젯 스택으로 옆으로 밀어 보기 (지원하는 휴대폰만)
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { stackOpen = !stackOpen },

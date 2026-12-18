@@ -195,7 +195,7 @@ private fun RouteConfigScreen(initial: RouteWidgetConfig, size: Pair<Float, Floa
                     ChoiceRow(listOf(RaptorEngine.MAX_TRANSFERS to "제한 없음", 2 to "2번", 1 to "1번", 0 to "환승 없이"), maxTransfers) { maxTransfers = it }
                     SubLabel("한 화면에 보일 경로")
                     ChipRow((0..RouteWidgetConfig.MAX_ROUTES).map { it to if (it == 0) "자동" else "${it}개" }, maxItems) { maxItems = it }
-                    Hint("자동이면 위젯 크기에 맞춰요. 다 안 들어가면 위젯 아래 점(● ○)을 눌러 넘겨요.")
+                    Hint("자동이면 위젯 크기에 맞춰요. 다 안 들어가면 위젯을 눌러 다음 화면으로 넘겨요. 앱 길찾기는 제목 줄을 누르면 열려요.")
                 }
             }
             item {
