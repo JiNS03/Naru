@@ -170,7 +170,7 @@ object WidgetData {
             // 출발 전 버스가 이 정류장에 올 예상 (기점 출발 + 걸리는 시간)
             waitingEta = BusNetworkMath.waitingDeparture(route, dayKey, nowMin, learned)?.let { dep ->
                 val offsets = w.routeId?.let { runCatching { app.eta.offsets(it, data?.busNodeId ?: fav.placeKey) }.getOrNull() }.orEmpty()
-                BusEtaMath.pick(offsets, w.destination)?.let { BusEtaMath.arriveMinute(dep, it) }
+                BusEtaMath.pick(offsets, w.destination)?.takeIf { BusEtaMath.worthShowing(it) }?.let { BusEtaMath.arriveMinute(dep, it) }
             }
             BusNetworkMath.waitingLabel(route, dayKey, nowMin, learned).first
         }

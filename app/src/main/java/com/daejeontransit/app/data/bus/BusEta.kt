@@ -37,6 +37,9 @@ object BusEtaMath {
     /** 기점 출발 [departMinute](하루 분)에 [offset] 을 더한 이 정류장 도착 예상 (하루 분, 반올림) */
     fun arriveMinute(departMinute: Int, offset: Offset): Int = departMinute + (offset.seconds + 30) / 60
 
+    /** 보여 줄 만한 도착 예상인지: 기점 그 자체(출발 시각과 같음)면 겹치니 뺀다 */
+    fun worthShowing(offset: Offset): Boolean = offset.seconds >= 60
+
     private fun norm(s: String?): String = (s ?: "").replace(Regex("""[\s()·.]|종점|기점|정류장|정류소"""), "")
 }
 

@@ -50,7 +50,7 @@ fun busArrivalText(
         val (big, note) = BusNetworkMath.waitingLabel(route, dayKey, nowMinute, learned)
         // 기점 출발 + 이 정류장까지 걸리는 시간 = 여기 도착 예상 (작게)
         val eta = BusNetworkMath.waitingDeparture(route, dayKey, nowMinute, learned)?.let { dep ->
-            BusEtaMath.pick(offsets, a.destination)?.let { BusEtaMath.arriveMinute(dep, it) }
+            BusEtaMath.pick(offsets, a.destination)?.takeIf { BusEtaMath.worthShowing(it) }?.let { BusEtaMath.arriveMinute(dep, it) }
         }
         val etaText = eta?.let { "여기 약 ${BusNetworkMath.minuteToClock(it)}" }
         val spoken = (if (big.endsWith("출발")) "차고지 대기, ${big.removeSuffix(" 출발")} 출발 예정" else note) +
