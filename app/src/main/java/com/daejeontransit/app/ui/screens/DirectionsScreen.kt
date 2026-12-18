@@ -42,6 +42,7 @@ import com.daejeontransit.app.ui.components.SectionLabel
 import com.daejeontransit.app.ui.components.TransitCard
 import com.daejeontransit.app.ui.theme.TransitColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import java.net.URLEncoder
 
 /**
@@ -50,12 +51,25 @@ import java.net.URLEncoder
 @Composable
 fun DirectionsScreen(onOpenStop: (String) -> Unit) {
     var mode by rememberSaveable { mutableStateOf(MODE_NEARBY) }
+    // 경로 위젯에서 들어오면 '목적지로 길찾기'에서 그 경로를 연다.
+    // 탭을 다시 열 때 사라지는 이전 화면이 먼저 가져가지 않도록, 이 화면이 다 뜬(RESUMED) 뒤에 받는다.
+    val routeLink by com.daejeontransit.app.data.directions.RouteLink.pending.collectAsState()
+    var handoff by remember { mutableStateOf<com.daejeontransit.app.data.directions.RouteLink?>(null) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.LaunchedEffect(routeLink) {
+        val link = routeLink ?: return@LaunchedEffect
+        lifecycle.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
+        if (com.daejeontransit.app.data.directions.RouteLink.pending.value !== link) return@LaunchedEffect
+        com.daejeontransit.app.data.directions.RouteLink.pending.value = null
+        mode = MODE_ROUTE
+        handoff = link
+    }
     Column(Modifier.fillMaxSize().background(TransitColors.Background)) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("길찾기", style = MaterialTheme.typography.headlineMedium)
             Segmented(listOf(MODE_NEARBY to "내 주변", MODE_ROUTE to "목적지로 길찾기"), mode, onSelect = { mode = it })
         }
-        if (mode == MODE_NEARBY) NearbyContent(onOpenStop) else TripPlannerContent(onOpenStop)
+        if (mode == MODE_NEARBY) NearbyContent(onOpenStop) else TripPlannerContent(onOpenStop, handoff) { handoff = null }
     }
 }
 

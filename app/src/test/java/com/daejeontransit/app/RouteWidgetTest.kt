@@ -40,4 +40,17 @@ class RouteWidgetTest {
         assertEquals("18:07 도착 · 파라곤아파트 승차", RouteRowText.subtitle("18:07", "파라곤아파트"))
         assertEquals("18:22 도착", RouteRowText.subtitle("18:22", null))
     }
+
+    @Test fun `경로 위젯에서 앱으로 넘기는 값은 형식을 검사한다`() {
+        val ok = com.daejeontransit.app.data.directions.RouteLink.of("파라곤아파트", 36.35, 127.38, "서대전네거리역", 36.32, 127.41, "608 → 911|파라곤아파트")
+        assertEquals("608 → 911|파라곤아파트", ok!!.signature)
+        assertEquals("KAIST 본원", com.daejeontransit.app.data.directions.RouteLink.of("집", 36.35, 127.38, "KAIST 본원", 36.37, 127.36, null)!!.toName)
+        // 대전 밖, 너무 긴 이름, 이상한 글자, 빈 이름은 거절
+        assertEquals(null, com.daejeontransit.app.data.directions.RouteLink.of("집", 37.56, 126.97, "학교", 36.37, 127.36, null))
+        assertEquals(null, com.daejeontransit.app.data.directions.RouteLink.of("가".repeat(21), 36.35, 127.38, "학교", 36.37, 127.36, null))
+        assertEquals(null, com.daejeontransit.app.data.directions.RouteLink.of("<script>", 36.35, 127.38, "학교", 36.37, 127.36, null))
+        assertEquals(null, com.daejeontransit.app.data.directions.RouteLink.of(" ", 36.35, 127.38, "학교", 36.37, 127.36, null))
+        // 표시만 이상하면 표시만 버리고 출발·도착은 쓴다 (목록으로 열림)
+        assertEquals(null, com.daejeontransit.app.data.directions.RouteLink.of("집", 36.35, 127.38, "학교", 36.37, 127.36, "a<b")!!.signature)
+    }
 }

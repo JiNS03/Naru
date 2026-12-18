@@ -131,7 +131,6 @@ private fun RouteConfigScreen(initial: RouteWidgetConfig, size: Pair<Float, Floa
     val context = androidx.compose.ui.platform.LocalContext.current
     var from by remember { mutableStateOf(initial.fromName.takeIf { it.isNotBlank() }?.let { Spot(it, "", initial.fromLat, initial.fromLng) }) }
     var to by remember { mutableStateOf(initial.toName.takeIf { it.isNotBlank() }?.let { Spot(it, "", initial.toLat, initial.toLng) }) }
-    var mode by remember { mutableStateOf(initial.mode) }
     var maxTransfers by remember { mutableStateOf(initial.maxTransfers) }
     var maxItems by remember { mutableStateOf(initial.maxItems) }
     var showTime by remember { mutableStateOf(initial.showTime) }
@@ -145,7 +144,7 @@ private fun RouteConfigScreen(initial: RouteWidgetConfig, size: Pair<Float, Floa
     val config = RouteWidgetConfig(
         fromName = from?.name.orEmpty(), fromLat = from?.lat ?: 0.0, fromLng = from?.lng ?: 0.0,
         toName = to?.name.orEmpty(), toLat = to?.lat ?: 0.0, toLng = to?.lng ?: 0.0,
-        mode = mode, maxTransfers = maxTransfers, maxItems = maxItems, showTime = showTime,
+        mode = TravelMode.BUS, maxTransfers = maxTransfers, maxItems = maxItems, showTime = showTime,
         bgOpacity = bgOpacity, textTone = textTone, theme = theme,
     )
     var previewState by remember { mutableStateOf<WidgetState?>(null) }
@@ -185,17 +184,17 @@ private fun RouteConfigScreen(initial: RouteWidgetConfig, size: Pair<Float, Floa
                             },
                         )
                     }
-                    Hint("위젯에는 이 경로로 가는 방법이 빠른 순서로 나와요. 첫 버스는 정류장 실시간 도착 기준이에요.")
+                    Hint("위젯에는 이 경로로 가는 버스가 빠른 순서로 나와요. 첫 버스는 정류장 실시간 도착 기준이에요.")
                 }
             }
             item {
                 Section("어떻게 갈까요") {
-                    ChoiceRow(TravelMode.entries.map { it to it.label }, mode) { mode = it }
+                    Hint("버스로 가는 경로만 보여 줘요. 위젯에서 경로를 누르면 앱에서 그 경로의 지도와 자세한 안내가 열려요.")
                     SubLabel("최대 환승")
                     ChoiceRow(listOf(RaptorEngine.MAX_TRANSFERS to "제한 없음", 2 to "2번", 1 to "1번", 0 to "환승 없이"), maxTransfers) { maxTransfers = it }
                     SubLabel("한 화면에 보일 경로")
                     ChipRow((0..RouteWidgetConfig.MAX_ROUTES).map { it to if (it == 0) "자동" else "${it}개" }, maxItems) { maxItems = it }
-                    Hint("자동이면 위젯 크기에 맞춰요. 다 안 들어가면 위젯을 눌러 다음 화면으로 넘겨요. 앱 길찾기는 제목 줄을 누르면 열려요.")
+                    Hint("자동이면 위젯 크기에 맞춰요. 다 안 들어가면 위젯 아래 점(● ○)이나 빈 곳을 눌러 다음 화면으로 넘겨요.")
                 }
             }
             item {

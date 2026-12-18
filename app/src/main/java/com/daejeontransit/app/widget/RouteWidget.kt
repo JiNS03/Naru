@@ -164,14 +164,15 @@ object RouteWidgetData {
             app.directions.plan(
                 Place(config.fromLat, config.fromLng, config.fromName),
                 Place(config.toLat, config.toLng, config.toName),
-                now, config.mode, config.maxTransfers,
+                now, TravelMode.BUS, config.maxTransfers,
             )
         }.getOrDefault(emptyList())
-        val live = trips.filter { it.runningNow }.take(RouteWidgetConfig.MAX_ROUTES)
+        // 버스 경로만 (걷기만 하는 경로는 뺀다)
+        val live = trips.filter { it.runningNow && hasRide(it) }.take(RouteWidgetConfig.MAX_ROUTES)
         if (live.isEmpty()) {
-            return base.copy(emptyText = if (trips.isEmpty()) "이 경로로 갈 수 있는 대중교통이 없어요." else "지금은 운행이 끝났어요. 첫차 시간은 앱 길찾기에서 볼 수 있어요.")
+            return base.copy(emptyText = if (trips.none(::hasRide)) "이 경로로 가는 버스가 없어요. 가까우면 걸어가도 돼요." else "지금은 버스 운행이 끝났어요. 첫차 시간은 앱 길찾기에서 볼 수 있어요.")
         }
-        val rows = live.map { rowFor(context, it, now) }
+        val rows = live.map { rowFor(context, it, now).copy(link = linkFor(config, it)) }
         return base.copy(rows = rows, nextChange = now.withSecond(0).withNano(0).plusMinutes(1))
     }
 
@@ -180,11 +181,16 @@ object RouteWidgetData {
         if (!config.ready) return
         val app = context.transitApp
         val trips = runCatching {
-            app.directions.plan(Place(config.fromLat, config.fromLng, config.fromName), Place(config.toLat, config.toLng, config.toName), LocalDateTime.now(), config.mode, config.maxTransfers)
+            app.directions.plan(Place(config.fromLat, config.fromLng, config.fromName), Place(config.toLat, config.toLng, config.toName), LocalDateTime.now(), TravelMode.BUS, config.maxTransfers)
         }.getOrDefault(emptyList())
-        trips.filter { it.runningNow }.take(RouteWidgetConfig.MAX_ROUTES).mapNotNull { firstBusStop(it)?.second }.distinct()
+        trips.filter { it.runningNow && hasRide(it) }.take(RouteWidgetConfig.MAX_ROUTES).mapNotNull { firstBusStop(it)?.second }.distinct()
             .forEach { runCatching { app.bus.arrivals(it, force = true) } }
     }
+
+    private fun hasRide(trip: PlannedTrip) = trip.itinerary.legs.any { it is Leg.Ride }
+
+    private fun linkFor(c: RouteWidgetConfig, trip: PlannedTrip) =
+        com.daejeontransit.app.data.directions.RouteLink.of(c.fromName, c.fromLat, c.fromLng, c.toName, c.toLat, c.toLng, com.daejeontransit.app.data.directions.tripSignature(trip))
 
     /** 첫 탈것이 버스면 (노선ID, 타는 정류장 번호) */
     private fun firstBusStop(trip: PlannedTrip): Pair<String, String>? {

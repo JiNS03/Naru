@@ -32,6 +32,8 @@ data class WidgetRow(
     val stopId: String? = null,
     /** 공간이 넉넉할 때 한 줄 더: 다음 열차 / 다음 버스 */
     val next: String? = null,
+    /** 경로 위젯: 이 줄을 누르면 앱 길찾기에서 이 경로를 연다 */
+    val link: com.daejeontransit.app.data.directions.RouteLink? = null,
 )
 
 data class WidgetState(

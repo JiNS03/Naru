@@ -123,7 +123,11 @@ private const val CITY_HALL_LNG = 127.3845
  * 계산은 기기 안에서 하고(위치를 서버로 보내지 않음), 첫 버스만 프록시에서 실시간 도착을 받아 보정한다.
  */
 @Composable
-fun TripPlannerContent(onOpenStop: (String) -> Unit) {
+fun TripPlannerContent(
+    onOpenStop: (String) -> Unit,
+    routeLink: com.daejeontransit.app.data.directions.RouteLink? = null,
+    onRouteLinkUsed: () -> Unit = {},
+) {
     val context = LocalContext.current
     val app = context.transitApp
     var query by rememberSaveable { mutableStateOf("") }
@@ -156,6 +160,18 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
     var locateTick by remember { mutableStateOf(0) }
     val favorites by app.favorites.favorites.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
+    /** 경로 위젯에서 누른 경로 표시. 경로를 찾으면 같은 것을 바로 연다. */
+    var wantedTrip by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(routeLink) {
+        val link = routeLink ?: return@LaunchedEffect
+        onRouteLinkUsed()
+        originPick = DestOption(link.fromName, "경로 위젯", link.fromLat, link.fromLng, PLACE_NODE)
+        dest = DestOption(link.toName, "경로 위젯", link.toLat, link.toLng, PLACE_NODE)
+        mode = TravelMode.BUS
+        editing = null
+        query = ""
+        wantedTrip = link.signature
+    }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         hasPermission = result.values.any { it } || hasCoarseLocation(context)
@@ -260,6 +276,11 @@ fun TripPlannerContent(onOpenStop: (String) -> Unit) {
             maxTransfers,
         )
         planning = false
+        // 경로 위젯에서 고른 경로가 있으면 그 경로 화면(지도와 안내)을 바로 연다. 없으면 목록.
+        wantedTrip?.let { sig ->
+            wantedTrip = null
+            trips?.indexOfFirst { com.daejeontransit.app.data.directions.tripSignature(it) == sig }?.takeIf { it >= 0 }?.let { selected = it; preview = it }
+        }
     }
     val previewTrip = trips?.getOrNull(preview)
     LaunchedEffect(previewTrip) {

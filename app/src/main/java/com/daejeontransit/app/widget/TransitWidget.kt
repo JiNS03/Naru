@@ -154,13 +154,16 @@ internal fun WidgetContent(context: Context, state: WidgetState, screen: Int, pa
         }
         // 점 줄이 있으면 내용은 남는 높이만, 점 줄은 맨 아래
         val area = if (plan.dots) GlanceModifier.fillMaxWidth().defaultWeight() else GlanceModifier.fillMaxSize()
+        // 경로 위젯 줄은 누르면 앱 길찾기에서 그 경로 (나머지 줄은 위젯 전체 누르기를 따른다)
+        fun GlanceModifier.link(row: WidgetRow): GlanceModifier =
+            row.link?.let { clickable(actionStartActivity(routeIntent(context, it))) } ?: this
         when (plan.kind) {
             WidgetLayout.Kind.STRIP -> Row(area, verticalAlignment = Alignment.CenterVertically) {
-                rows.forEach { row -> StripCell(row, c, plan, m, GlanceModifier.defaultWeight()) }
+                rows.forEach { row -> StripCell(row, c, plan, m, GlanceModifier.defaultWeight().link(row)) }
             }
-            WidgetLayout.Kind.HERO -> HeroCell(rows.first(), c, plan, m, area)
+            WidgetLayout.Kind.HERO -> HeroCell(rows.first(), c, plan, m, area.link(rows.first()))
             WidgetLayout.Kind.LIST -> Column(area) {
-                rows.forEach { row -> ListCell(row, c, plan, m, GlanceModifier.defaultWeight()) }
+                rows.forEach { row -> ListCell(row, c, plan, m, GlanceModifier.defaultWeight().link(row)) }
             }
         }
         if (plan.dots) PageDots(plan, c, if (strip) WidgetLayout.STRIP_DOTS_DP else WidgetLayout.DOTS_DP)
@@ -299,6 +302,20 @@ private fun ListCell(row: WidgetRow, c: WColors, plan: WidgetLayout.Plan, m: Tex
         }
     }
 }
+
+/** 경로 위젯 한 줄: 앱 길찾기에서 그 출발·도착으로 찾고 같은 경로를 연다 */
+private fun routeIntent(context: Context, link: com.daejeontransit.app.data.directions.RouteLink): Intent =
+    Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        putExtra(MainActivity.EXTRA_TAB, "directions")
+        putExtra(MainActivity.EXTRA_ROUTE_FROM, link.fromName)
+        putExtra(MainActivity.EXTRA_ROUTE_FROM_LAT, link.fromLat)
+        putExtra(MainActivity.EXTRA_ROUTE_FROM_LNG, link.fromLng)
+        putExtra(MainActivity.EXTRA_ROUTE_TO, link.toName)
+        putExtra(MainActivity.EXTRA_ROUTE_TO_LAT, link.toLat)
+        putExtra(MainActivity.EXTRA_ROUTE_TO_LNG, link.toLng)
+        putExtra(MainActivity.EXTRA_ROUTE_SIG, link.signature)
+    }
 
 /** 위젯을 누르면 앱의 그 탭으로 (기본 위젯은 즐겨찾기, 경로 위젯은 길찾기) */
 private fun tabIntent(context: Context, tab: String): Intent =
