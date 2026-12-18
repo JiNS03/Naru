@@ -69,3 +69,31 @@ class WidgetLookConfigTest {
         org.junit.Assert.assertEquals(com.daejeontransit.app.widget.WidgetTextTone.AUTO, c.textTone)
     }
 }
+
+/** 정류장 즐겨찾기를 버스마다 나누기 */
+class StopRowsTest {
+    private fun arr(no: String, id: String, sec: Int, waiting: Boolean = false) = com.daejeontransit.app.data.bus.BusArrival(
+        routeNo = no, routeId = id, seconds = sec, message = if (waiting) com.daejeontransit.app.data.bus.BusArrival.WAITING_MESSAGE else null,
+    )
+    private val data = com.daejeontransit.app.data.bus.StopArrivals(
+        stopId = "23220", fetchedAt = 0,
+        arrivals = listOf(arr("612", "30300200", 400), arr("608", "30300130", 100), arr("608", "30300130", 900), arr("급행1", "30300100", 0, waiting = true)),
+    )
+    private val stop = com.daejeontransit.app.data.fav.Favorite(type = com.daejeontransit.app.data.fav.FavoriteType.BUS_STOP, placeKey = "23220", title = "파라곤아파트")
+
+    @Test fun `고른 노선이 없으면 오는 버스마다, 먼저 오는 순서로`() {
+        val parts = com.daejeontransit.app.widget.StopRows.split(stop, data)
+        org.junit.Assert.assertEquals(listOf("30300130", "30300200", "30300100"), parts.map { it.routeFilter })
+        org.junit.Assert.assertEquals("608번 · 파라곤아파트", parts.first().title)
+    }
+
+    @Test fun `고른 노선이 있으면 고른 순서대로, 지금 안 와도 줄을 만든다`() {
+        val parts = com.daejeontransit.app.widget.StopRows.split(stop.copy(routeFilter = "30300200,30300999,30300130"), data)
+        org.junit.Assert.assertEquals(listOf("30300200", "30300999", "30300130"), parts.map { it.routeFilter })
+        org.junit.Assert.assertEquals("612번 · 파라곤아파트", parts.first().title)
+    }
+
+    @Test fun `도착 정보가 없으면 정류장 한 줄 그대로`() {
+        org.junit.Assert.assertEquals(listOf(stop), com.daejeontransit.app.widget.StopRows.split(stop, null))
+    }
+}

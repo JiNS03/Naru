@@ -140,6 +140,13 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_STOP_ID = "open_stop_id"
         /** 열 탭 (위젯을 누르면 "favorites") */
         const val EXTRA_TAB = "open_tab"
+        const val EXTRA_ROUTE_FROM = "route_from"
+        const val EXTRA_ROUTE_FROM_LAT = "route_from_lat"
+        const val EXTRA_ROUTE_FROM_LNG = "route_from_lng"
+        const val EXTRA_ROUTE_TO = "route_to"
+        const val EXTRA_ROUTE_TO_LAT = "route_to_lat"
+        const val EXTRA_ROUTE_TO_LNG = "route_to_lng"
+        const val EXTRA_ROUTE_SIG = "route_sig"
 
         /** 이만큼 넘게 밖에 있다 돌아오면 첫 화면으로 (10분) */
         const val RESET_AFTER_MS = 10 * 60_000L
@@ -210,6 +217,14 @@ private fun AppContent(startRoute: String, deepLink: Intent?, resetTick: Int, on
         }
         val i = deepLink ?: return@LaunchedEffect
         i.getStringExtra(MainActivity.EXTRA_TAB)?.takeIf { it in tabsByRoute }?.let { nav.openTab(it) }
+        // 경로 위젯 한 줄: 길찾기에서 그 경로를 연다 (값은 RouteLink.of 가 검사)
+        com.daejeontransit.app.data.directions.RouteLink.of(
+            i.getStringExtra(MainActivity.EXTRA_ROUTE_FROM),
+            i.getDoubleExtra(MainActivity.EXTRA_ROUTE_FROM_LAT, 0.0), i.getDoubleExtra(MainActivity.EXTRA_ROUTE_FROM_LNG, 0.0),
+            i.getStringExtra(MainActivity.EXTRA_ROUTE_TO),
+            i.getDoubleExtra(MainActivity.EXTRA_ROUTE_TO_LAT, 0.0), i.getDoubleExtra(MainActivity.EXTRA_ROUTE_TO_LNG, 0.0),
+            i.getStringExtra(MainActivity.EXTRA_ROUTE_SIG),
+        )?.let { link -> com.daejeontransit.app.data.directions.RouteLink.pending.value = link }
         // 이 화면은 다른 앱도 열 수 있어서, 넘어온 값이 정류장 번호·역 이름 형식일 때만 쓴다
         // (그대로 이동 경로에 넣으면 "/" 같은 글자로 다른 화면 경로를 만들 수 있다).
         i.getStringExtra(MainActivity.EXTRA_STOP_ID)?.takeIf { DEEP_STOP_ID.matches(it) }?.let { nav.navigate("stop/$it") }

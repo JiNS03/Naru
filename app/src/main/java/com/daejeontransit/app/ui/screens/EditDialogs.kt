@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.daejeontransit.app.data.fav.BusFavorites
+import com.daejeontransit.app.transitApp
 import com.daejeontransit.app.data.fav.FavGroup
 import com.daejeontransit.app.data.fav.Favorite
 import com.daejeontransit.app.data.fav.FavoriteType
@@ -94,13 +95,7 @@ fun EditFavoriteSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = routeFilter,
-                    onValueChange = { routeFilter = it.take(60) },
-                    label = { Text("보여 줄 노선 (쉼표로 구분, 비우면 전체)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                RoutePicker(favorite.placeKey, routeFilter) { routeFilter = it }
             }
             if (groups.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -145,5 +140,55 @@ fun EditFavoriteSheet(
                 ) { Text("저장", fontWeight = FontWeight.Bold) }
             }
         }
+    }
+}
+
+/**
+ * 이 정류장에 오는 버스를 눌러서 고른다. 누른 순서가 보이는 순서 (위젯에서 정류장을 버스마다 나눠 볼 때도).
+ * 안 고르면 전부. 정류장 노선 정보가 앱에 없으면 예전처럼 번호를 쉼표로 적는다.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun RoutePicker(stopId: String, filter: String, onChange: (String) -> Unit) {
+    val app = androidx.compose.ui.platform.LocalContext.current.transitApp
+    var routes by remember(stopId) { mutableStateOf<List<com.daejeontransit.app.data.bus.BusRoute>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(stopId) {
+        routes = app.busNetwork.stop(stopId)?.routes.orEmpty().mapNotNull { app.busNetwork.route(it) }.sortedBy { it.displayName.length * 1000 + (it.no.filter(Char::isDigit).take(4).toIntOrNull() ?: 0) }
+    }
+    val list = routes
+    if (list == null) return
+    if (list.isEmpty()) {
+        OutlinedTextField(
+            value = filter,
+            onValueChange = { onChange(it.take(60)) },
+            label = { Text("보여 줄 노선 (쉼표로 구분, 비우면 전체)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        return
+    }
+    // 예전에 번호로 저장한 것도 노선ID로 맞춘다
+    val chosen = com.daejeontransit.app.data.bus.parseRouteFilter(filter).map { k -> list.firstOrNull { it.id == k || it.no == k }?.id ?: k }.distinct()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("보여 줄 버스", style = MaterialTheme.typography.titleSmall)
+        Text(
+            if (chosen.isEmpty()) "안 고르면 이 정류장 버스를 모두, 먼저 오는 순서로 보여 줘요."
+            else "누른 순서대로 보여 줘요. 위젯에서 정류장을 버스마다 나눠 볼 때도 이 순서예요.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            list.forEach { r ->
+                val order = chosen.indexOf(r.id)
+                FilterChip(
+                    selected = order >= 0,
+                    onClick = { onChange((if (order >= 0) chosen - r.id else chosen + r.id).joinToString(",")) },
+                    label = { Text(if (order >= 0) "${order + 1}  ${r.displayName}" else r.displayName) },
+                )
+            }
+        }
+        if (chosen.isNotEmpty()) TextButton(onClick = { onChange("") }) { Text("모두 보기로 되돌리기") }
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.daejeontransit.app.data.bus.BusArrival
+import com.daejeontransit.app.data.bus.BusEtaMath
 import com.daejeontransit.app.data.bus.BusNetworkMath
 import com.daejeontransit.app.data.bus.BusRoute
 import com.daejeontransit.app.data.subway.DayType
@@ -35,11 +36,28 @@ private val ARRIVING_MESSAGES = setOf("곧 도착", "진입 중")
  * [elapsedSec]: 프록시가 정보를 받아 온 뒤 지난 초. 남은 시간을 매초 줄여서 보여 주는 데 쓴다.
  * 3분 미만은 "2분 10초"처럼 초까지, 1분 미만은 "곧 도착".
  */
-fun busArrivalText(a: BusArrival, route: BusRoute?, dayKey: String, nowMinute: Int, elapsedSec: Long = 0, learned: List<Int> = emptyList()): BusArrivalText {
+fun busArrivalText(
+    a: BusArrival,
+    route: BusRoute?,
+    dayKey: String,
+    nowMinute: Int,
+    elapsedSec: Long = 0,
+    learned: List<Int> = emptyList(),
+    /** 이 노선이 이 정류장을 지나는 자리 (기점부터 걸리는 시간). 있으면 출발 전 버스의 도착 예상을 붙인다. */
+    offsets: List<BusEtaMath.Offset> = emptyList(),
+): BusArrivalText {
     if (a.isWaitingAtGarage) {
         val (big, note) = BusNetworkMath.waitingLabel(route, dayKey, nowMinute, learned)
-        val spoken = if (big.endsWith("출발")) "차고지 대기, ${big.removeSuffix(" 출발")} 출발 예정" else note
-        return BusArrivalText(big, note, urgent = false, spoken = spoken)
+        // 기점 출발 + 이 정류장까지 걸리는 시간 = 여기 도착 예상 (작게)
+        val eta = BusNetworkMath.waitingDeparture(route, dayKey, nowMinute, learned)?.let { dep ->
+            BusEtaMath.pick(offsets, a.destination)?.takeIf { BusEtaMath.worthShowing(it) }?.let { BusEtaMath.arriveMinute(dep, it) }
+        }
+        val etaText = eta?.let { "여기 약 ${BusNetworkMath.minuteToClock(it)}" }
+        val spoken = (if (big.endsWith("출발")) "차고지 대기, ${big.removeSuffix(" 출발")} 출발 예정" else note) +
+            (eta?.let { ", 이 정류장에는 약 ${BusNetworkMath.minuteToClock(it)} 도착 예정" } ?: "")
+        // 작은 글은 짧게: 도착 예상이 있으면 "여기 약 18:47 · 차고지 대기", 없으면 출발 시각의 근거까지
+        val small = if (etaText != null) "$etaText · 차고지 대기" else note
+        return BusArrivalText(big, small, urgent = false, spoken = spoken)
     }
     a.message?.takeIf { it in ARRIVING_MESSAGES }?.let { msg ->
         return BusArrivalText(msg, null, urgent = true, spoken = msg)
@@ -63,24 +81,31 @@ class RouteClock(
     val dayKey: String,
     /** 노선ID → 이 휴대폰에 기록된 오늘 요일 종류의 실제 출발 시각(하루 분) */
     val learned: Map<String, List<Int>> = emptyMap(),
+    /** 노선ID → 이 정류장을 지나는 자리 (출발 전 버스 도착 예상용) */
+    val offsets: Map<String, List<BusEtaMath.Offset>> = emptyMap(),
 ) {
     /** [fetchedAt]: 프록시가 원본을 받아 온 시각(epoch ms). 지난 만큼 남은 시간을 줄인다. */
     fun text(a: BusArrival, fetchedAt: Long? = null, now: LocalDateTime = LocalDateTime.now()): BusArrivalText {
         val elapsed = fetchedAt?.let { (System.currentTimeMillis() - it) / 1000 } ?: 0L
-        return busArrivalText(a, a.routeId?.let { routes[it] }, dayKey, now.hour * 60 + now.minute, elapsed, a.routeId?.let { learned[it] }.orEmpty())
+        return busArrivalText(
+            a, a.routeId?.let { routes[it] }, dayKey, now.hour * 60 + now.minute, elapsed,
+            a.routeId?.let { learned[it] }.orEmpty(), a.routeId?.let { offsets[it] }.orEmpty(),
+        )
     }
 }
 
 @Composable
-fun rememberRouteClock(routeIds: Collection<String?>): RouteClock {
+fun rememberRouteClock(routeIds: Collection<String?>, stopId: String? = null): RouteClock {
     val app = LocalContext.current.transitApp
     val ids = routeIds.filterNotNull().toSet()
     var clock by remember { mutableStateOf(RouteClock(emptyMap(), DayType.WEEKDAY.key)) }
-    LaunchedEffect(ids) {
+    LaunchedEffect(ids, stopId) {
         val day = app.timetables.dayTypeFor(LocalDateTime.now()).key
         val routes = ids.mapNotNull { id -> app.busNetwork.route(id)?.let { id to it } }.toMap()
         val learned = ids.associateWith { app.departures.minutes(it, day) }.filterValues { it.isNotEmpty() }
-        clock = RouteClock(routes, day, learned)
+        val offsets = if (stopId == null) emptyMap()
+        else ids.associateWith { runCatching { app.eta.offsets(it, stopId) }.getOrDefault(emptyList()) }.filterValues { it.isNotEmpty() }
+        clock = RouteClock(routes, day, learned, offsets)
     }
     return clock
 }

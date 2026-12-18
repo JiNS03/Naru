@@ -111,34 +111,35 @@ class TransitWidget : GlanceAppWidget() {
                 WidgetUpdater.scheduleTick(context, id, next.nextChange)
             }
             // 새로고침 표시는 데이터를 다시 계산하지 않고 그림만 바꾼다.
-            WidgetContent(context, state, screen = config.screen, refreshing = prefs[WidgetConfig.REFRESHING] == true)
+            WidgetContent(context, state, screen = config.screen, page = prefs[WidgetConfig.PAGE] ?: 0, refreshing = prefs[WidgetConfig.REFRESHING] == true)
         }
     }
 }
 
+/** 위젯 그리기. 기본 위젯과 경로 위젯이 함께 쓴다 (글자 맞춤·점 넘기기·색이 똑같이 적용된다). */
 @Composable
-private fun WidgetContent(context: Context, state: WidgetState, screen: Int, refreshing: Boolean) {
+internal fun WidgetContent(context: Context, state: WidgetState, screen: Int, page: Int, refreshing: Boolean) {
     val size = LocalSize.current
     val c = colorsFor(state)
     val fs = context.resources.configuration.fontScale
     val m = remember(context) { TextMeasure(context) }
-    val plan = WidgetLayout.plan(size.width.value, size.height.value, state.rows.size, state.maxItems, fs, screen)
+    val plan = WidgetLayout.plan(size.width.value, size.height.value, state.rows.size, state.maxItems, fs, screen, page)
     val strip = plan.kind == WidgetLayout.Kind.STRIP
     // 바탕을 '위젯 배경'(android:id/background)으로 알린다. 삼성 One UI 홈은 배경을 안 그린 위젯에 자기 반투명 배경을
     // 깔아서, '배경 없음'이 '반투명'처럼 보였다. 배경 없음이면 완전히 투명한 색을 위젯 배경으로 직접 준다.
     val base = GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(22.dp)
     Column(
-        // 위젯을 누르면 앱의 즐겨찾기 화면 (새로고침은 오른쪽 위 ↻ 버튼)
+        // 위젯을 누르면: 화면이 여러 개면 다음 화면, 하나뿐이면 앱 (제목을 누르면 언제나 앱, ↻ 는 새로고침)
         base.background(c.bg ?: GlanceColor(Color.Transparent))
             .padding(horizontal = if (strip) 10.dp else 14.dp, vertical = if (strip) 6.dp else 10.dp)
-            .clickable(actionStartActivity(favoritesIntent(context))),
+            .clickable(if (plan.pages > 1) actionRunCallback<PageAction>() else actionStartActivity(tabIntent(context, state.openTab))),
         verticalAlignment = if (strip) Alignment.CenterVertically else Alignment.Top,
     ) {
-        if (plan.header) Header(state, c, size.width.value - 28f, m, refreshing)
+        if (plan.header) Header(state, c, size.width.value - 28f, m, refreshing, tabIntent(context, state.openTab))
         if (state.rows.isEmpty()) {
             Spacer(GlanceModifier.height(6.dp))
             Text(
-                if (state.noFavorites) "앱에서 즐겨찾기를 추가하세요" else "보여 줄 즐겨찾기가 없어요. 위젯을 길게 눌러 설정을 바꿔 보세요.",
+                state.emptyText ?: if (state.noFavorites) "앱에서 즐겨찾기를 추가하세요" else "보여 줄 즐겨찾기가 없어요. 위젯을 길게 눌러 설정을 바꿔 보세요.",
                 style = TextStyle(color = c.sub, fontSize = 13.sp),
                 maxLines = if (strip) 1 else 3,
             )
@@ -151,20 +152,42 @@ private fun WidgetContent(context: Context, state: WidgetState, screen: Int, ref
             Text("이 화면에 보여 줄 즐겨찾기가 없어요. 위젯을 길게 눌러 '몇 번째 화면'을 바꿔 보세요.", style = TextStyle(color = c.sub, fontSize = 13.sp), maxLines = 3)
             return@Column
         }
+        // 점 줄이 있으면 내용은 남는 높이만, 점 줄은 맨 아래
+        val area = if (plan.dots) GlanceModifier.fillMaxWidth().defaultWeight() else GlanceModifier.fillMaxSize()
+        // 경로 위젯 줄은 누르면 앱 길찾기에서 그 경로 (나머지 줄은 위젯 전체 누르기를 따른다)
+        fun GlanceModifier.link(row: WidgetRow): GlanceModifier =
+            row.link?.let { clickable(actionStartActivity(routeIntent(context, it))) } ?: this
         when (plan.kind) {
-            WidgetLayout.Kind.STRIP -> Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                rows.forEach { row -> StripCell(row, c, plan, m, GlanceModifier.defaultWeight()) }
+            WidgetLayout.Kind.STRIP -> Row(area, verticalAlignment = Alignment.CenterVertically) {
+                rows.forEach { row -> StripCell(row, c, plan, m, GlanceModifier.defaultWeight().link(row)) }
             }
-            WidgetLayout.Kind.HERO -> HeroCell(rows.first(), c, plan, m, GlanceModifier.fillMaxSize())
-            WidgetLayout.Kind.LIST -> Column(GlanceModifier.fillMaxSize()) {
-                rows.forEach { row -> ListCell(row, c, plan, m, GlanceModifier.defaultWeight()) }
+            WidgetLayout.Kind.HERO -> HeroCell(rows.first(), c, plan, m, area.link(rows.first()))
+            WidgetLayout.Kind.LIST -> Column(area) {
+                rows.forEach { row -> ListCell(row, c, plan, m, GlanceModifier.defaultWeight().link(row)) }
             }
         }
+        if (plan.dots) PageDots(plan, c, if (strip) WidgetLayout.STRIP_DOTS_DP else WidgetLayout.DOTS_DP)
+    }
+}
+
+/**
+ * 아래 가운데 점(● ○ ○). 누르면 다음 화면 (마지막 다음은 처음). 모든 안드로이드 홈 화면에서 된다.
+ * 점 줄 전체 폭이 누르는 자리라 작은 점을 정확히 누를 필요가 없다.
+ */
+@Composable
+private fun PageDots(plan: WidgetLayout.Plan, c: WColors, heightDp: Float) {
+    val dots = (0 until plan.pages).joinToString(" ") { if (it == plan.pageIndex) "●" else "○" }
+    Row(
+        GlanceModifier.fillMaxWidth().height(heightDp.dp).clickable(actionRunCallback<PageAction>()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(dots, style = TextStyle(color = c.sub, fontSize = (if (heightDp < 14f) 7 else 9).sp), maxLines = 1)
     }
 }
 
 @Composable
-private fun Header(state: WidgetState, c: WColors, width: Float, m: TextMeasure, refreshing: Boolean) {
+private fun Header(state: WidgetState, c: WColors, width: Float, m: TextMeasure, refreshing: Boolean, open: Intent) {
     val time = when {
         refreshing -> "갱신 중…"
         state.showTime -> "↻ ${state.updatedAt}"
@@ -173,15 +196,17 @@ private fun Header(state: WidgetState, c: WColors, width: Float, m: TextMeasure,
     // 새로고침 버튼: 누르기 쉽게 위아래·옆 여백을 넉넉히(약 40dp 높이)
     val buttonW = m.w(time, 12f) + 20f
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // 제목 줄(↻ 왼쪽)을 누르면 앱. 누르기 쉽게 위아래 여백을 ↻ 버튼과 같게.
+        val openApp = GlanceModifier.defaultWeight().padding(vertical = 8.dp).clickable(actionStartActivity(open))
         if (state.showTitle) {
             Text(
                 m.fit(state.header, width - buttonW - 4f, 13f),
                 style = TextStyle(color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1,
-                modifier = GlanceModifier.defaultWeight(),
+                modifier = openApp,
             )
         } else {
-            Spacer(GlanceModifier.defaultWeight())
+            Spacer(openApp)
         }
         Box(
             GlanceModifier.padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp)
@@ -278,25 +303,51 @@ private fun ListCell(row: WidgetRow, c: WColors, plan: WidgetLayout.Plan, m: Tex
     }
 }
 
-/** 위젯을 누르면 앱의 즐겨찾기 화면으로 (위젯이 보여 주던 목록을 앱에서 그대로 이어 본다) */
-private fun favoritesIntent(context: Context): Intent =
+/** 경로 위젯 한 줄: 앱 길찾기에서 그 출발·도착으로 찾고 같은 경로를 연다 */
+private fun routeIntent(context: Context, link: com.daejeontransit.app.data.directions.RouteLink): Intent =
     Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        putExtra(MainActivity.EXTRA_TAB, "favorites")
+        putExtra(MainActivity.EXTRA_TAB, "directions")
+        putExtra(MainActivity.EXTRA_ROUTE_FROM, link.fromName)
+        putExtra(MainActivity.EXTRA_ROUTE_FROM_LAT, link.fromLat)
+        putExtra(MainActivity.EXTRA_ROUTE_FROM_LNG, link.fromLng)
+        putExtra(MainActivity.EXTRA_ROUTE_TO, link.toName)
+        putExtra(MainActivity.EXTRA_ROUTE_TO_LAT, link.toLat)
+        putExtra(MainActivity.EXTRA_ROUTE_TO_LNG, link.toLng)
+        putExtra(MainActivity.EXTRA_ROUTE_SIG, link.signature)
     }
 
-/** ↻ 버튼: 이 위젯의 버스 정보를 새로 받아 다시 그린다. 받는 동안 '갱신 중…'을 보인다. */
+/** 위젯을 누르면 앱의 그 탭으로 (기본 위젯은 즐겨찾기, 경로 위젯은 길찾기) */
+private fun tabIntent(context: Context, tab: String): Intent =
+    Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        putExtra(MainActivity.EXTRA_TAB, tab)
+    }
+
+/** ↻ 버튼: 이 위젯의 버스 정보를 새로 받아 다시 그린다. 받는 동안 '갱신 중…'을 보인다. 경로 위젯도 같은 버튼. */
 class RefreshAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val widget = WidgetUpdater.widgetFor(context, glanceId)
         updateAppWidgetState(context, glanceId) { it[WidgetConfig.REFRESHING] = true }
-        TransitWidget().update(context, glanceId)
+        widget.update(context, glanceId)
         try {
-            val config = WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId))
-            runCatching { refreshBus(context, config) }
+            val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)
+            runCatching {
+                if (widget is TransitRouteWidget) RouteWidgetData.refresh(context, RouteWidgetConfig.read(prefs))
+                else refreshBus(context, WidgetConfig.read(prefs))
+            }
         } finally {
             updateAppWidgetState(context, glanceId) { it[WidgetConfig.REFRESHING] = false }
             WidgetUpdater.bump(context, glanceId)
         }
+    }
+}
+
+/** 점 줄을 누르면 다음 화면. 데이터는 다시 받지 않고 그림만 바꾼다. */
+class PageAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        updateAppWidgetState(context, glanceId) { it[WidgetConfig.PAGE] = (((it[WidgetConfig.PAGE] ?: 0) + 1) % 1000) }
+        WidgetUpdater.widgetFor(context, glanceId).update(context, glanceId)
     }
 }
 

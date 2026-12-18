@@ -52,6 +52,30 @@
             </intent-filter>
         </activity>
 
+        <!-- '나루 경로' 위젯 설정 화면. 런처가 열어야 해서 exported=true, 넘겨받은 위젯 번호가 이 앱 경로 위젯인지 안에서 확인한다. -->
+        <activity
+            android:name=".widget.RouteWidgetConfigActivity"
+            android:exported="true"
+            android:autoRemoveFromRecents="true"
+            android:label="@string/route_widget_label"
+            android:theme="@style/Theme.DaejeonTransit">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".widget.TransitRouteWidgetReceiver"
+            android:exported="true"
+            android:label="@string/route_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/route_widget_info" />
+        </receiver>
+
         <receiver
             android:name=".widget.TransitWidgetReceiver"
             android:exported="true"

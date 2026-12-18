@@ -160,6 +160,12 @@ object BusNetworkMath {
         }
     }
 
+    /** 차고지 대기 버스가 기점을 떠날 예정 시각(하루 분). [waitingLabel] 과 같은 규칙. 모르면 null */
+    fun waitingDeparture(route: BusRoute?, dayKey: String, nowMinute: Int, learned: List<Int> = emptyList()): Int? {
+        val day = route?.schedule?.get(dayKey) ?: route?.schedule?.get("weekday") ?: return null
+        return nextLearnedDeparture(day, nowMinute, learned)?.first
+    }
+
     /** [nowMinute] 이후 첫 출발 (기록으로 고친 시간표 기준). 두 번째 값은 기록으로 고친 회차인지. 막차가 지났으면 null. */
     fun nextLearnedDeparture(day: DaySchedule, nowMinute: Int, learned: List<Int>): Pair<Int, Boolean>? {
         if (learned.isEmpty()) return nextOriginDeparture(day, nowMinute)?.let { it to false }

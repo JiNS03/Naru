@@ -5,6 +5,7 @@ import com.daejeontransit.app.data.fav.BusFavorites
 import android.content.Context
 import com.daejeontransit.app.data.bus.BusArrival
 import com.daejeontransit.app.data.bus.BusNetworkMath
+import com.daejeontransit.app.data.bus.BusEtaMath
 import com.daejeontransit.app.data.bus.StopArrivals
 import com.daejeontransit.app.data.bus.matchesRouteFilter
 import com.daejeontransit.app.data.bus.parseRouteFilter
@@ -31,6 +32,8 @@ data class WidgetRow(
     val stopId: String? = null,
     /** 공간이 넉넉할 때 한 줄 더: 다음 열차 / 다음 버스 */
     val next: String? = null,
+    /** 경로 위젯: 이 줄을 누르면 앱 길찾기에서 이 경로를 연다 */
+    val link: com.daejeontransit.app.data.directions.RouteLink? = null,
 )
 
 data class WidgetState(
@@ -47,7 +50,37 @@ data class WidgetState(
     val noFavorites: Boolean,
     /** 다음에 위젯 숫자가 바뀌는 시각. 없으면 null (더 그릴 필요 없음). */
     val nextChange: LocalDateTime?,
+    /** 위젯을 누르면 열 앱 탭 (기본 위젯은 즐겨찾기, 경로 위젯은 길찾기) */
+    val openTab: String = "favorites",
+    /** 보일 줄이 없을 때 문구 (없으면 즐겨찾기 안내) */
+    val emptyText: String? = null,
 )
+
+/**
+ * 정류장 즐겨찾기를 버스마다 나눈다 (순수 계산, 단위 테스트 있음).
+ * - 고른 노선이 있으면(routeFilter) 고른 순서대로 그 노선만
+ * - 없으면 지금 도착 정보에 있는 노선을 먼저 오는 순서로 (도착 정보가 없으면 정류장 한 줄 그대로)
+ * 나눈 줄은 노선 하나짜리 즐겨찾기처럼 만들어 기존 줄 그리기([busRow])를 그대로 쓴다.
+ */
+object StopRows {
+    fun split(fav: Favorite, data: StopArrivals?): List<Favorite> {
+        val stopName = BusFavorites.labels(fav, null).second.let { if (parseRouteFilter(fav.routeFilter).size == 1) it else fav.title }
+        val chosen = parseRouteFilter(fav.routeFilter).toList()
+        val arrivals = data?.arrivals.orEmpty().sortedForDisplay()
+        val keys: List<Pair<String, String>> = if (chosen.isNotEmpty()) {
+            // 고른 노선: ID 또는 번호. 이름은 도착 정보에서 찾고, 없으면 그대로
+            chosen.map { key ->
+                val a = arrivals.firstOrNull { it.routeId == key || it.routeNo == key }
+                key to (a?.let { BusFavorites.routeName(it.routeNo, it.routeType) } ?: key)
+            }
+        } else {
+            arrivals.mapNotNull { a -> (a.routeId ?: a.routeNo).let { it to BusFavorites.routeName(a.routeNo, a.routeType) } }
+                .distinctBy { it.first }
+        }
+        if (keys.size <= 1 && chosen.isEmpty()) return listOf(fav)
+        return keys.map { (key, name) -> fav.copy(routeFilter = key, title = "${name}번 · $stopName") }
+    }
+}
 
 /** 위젯에 그릴 내용을 계산한다. 지하철은 시간표로, 버스는 마지막으로 받은 도착 정보로. */
 object WidgetData {
@@ -77,21 +110,25 @@ object WidgetData {
         }
         val nextMinute = now.withSecond(0).withNano(0).plusMinutes(1)
 
-        val rows = favs.map { fav ->
+        val rows = favs.flatMap { fav ->
             when (fav.type) {
                 FavoriteType.SUBWAY -> {
                     val (row, wake) = subwayRow(context, fav, now)
                     if (wake != null) wantAt(wake)
-                    row
+                    listOf(row)
                 }
                 FavoriteType.BUS_STOP -> {
                     val data = busData[fav.placeKey]
-                    val (row, counting) = busRow(context, fav, data, now)
-                    if (counting) wantAt(nextMinute)
-                    row
+                    // 설정에서 켜면 정류장 하나를 버스마다 한 줄로 (고른 노선이 있으면 그 순서대로)
+                    val parts = if (config.expandStops) StopRows.split(fav, data) else listOf(fav)
+                    parts.map { part ->
+                        val (row, counting) = busRow(context, part, data, now)
+                        if (counting) wantAt(nextMinute)
+                        row
+                    }
                 }
             }
-        }
+        }.take(WidgetConfig.MAX_ROWS)
         return WidgetState(
             header = config.header(groups),
             updatedAt = now.format(DateTimeFormatter.ofPattern("HH:mm")),
@@ -160,10 +197,18 @@ object WidgetData {
             "다음 " + (if (routes.size == 1) "" else "${b.routeNo} ") + (if (m <= 0) "곧" else "${m}분")
         }
         // 차고지 대기 버스는 남은 시간 대신 기점 출발 예정 시각 (배차 간격 기준 예상)
+        var waitingEta: Int? = null
         val waiting = a?.takeIf { it.isWaitingAtGarage }?.let { w ->
             val route = w.routeId?.let { app.busNetwork.route(it) }
             val dayKey = app.timetables.dayTypeFor(now).key
-            BusNetworkMath.waitingLabel(route, dayKey, now.hour * 60 + now.minute, w.routeId?.let { app.departures.minutes(it, dayKey) }.orEmpty()).first
+            val learned = w.routeId?.let { app.departures.minutes(it, dayKey) }.orEmpty()
+            val nowMin = now.hour * 60 + now.minute
+            // 출발 전 버스가 이 정류장에 올 예상 (기점 출발 + 걸리는 시간)
+            waitingEta = BusNetworkMath.waitingDeparture(route, dayKey, nowMin, learned)?.let { dep ->
+                val offsets = w.routeId?.let { runCatching { app.eta.offsets(it, data?.busNodeId ?: fav.placeKey) }.getOrNull() }.orEmpty()
+                BusEtaMath.pick(offsets, w.destination)?.takeIf { BusEtaMath.worthShowing(it) }?.let { BusEtaMath.arriveMinute(dep, it) }
+            }
+            BusNetworkMath.waitingLabel(route, dayKey, nowMin, learned).first
         }
         // 받은 뒤 지난 시간만큼 뺀 남은 분
         val remain = a?.takeIf { waiting == null }?.let { arr ->
@@ -182,7 +227,7 @@ object WidgetData {
             subtitle = note ?: if (routeLabel != null) stopLabel else "버스",
             big = waiting?.removeSuffix(" 출발") ?: remain?.let { if (it <= 0) "곧" else "${it}분" } ?: "-",
             small = when {
-                waiting != null -> "차고지 대기"
+                waiting != null -> waitingEta?.let { "여기 약 ${BusNetworkMath.minuteToClock(it)}" } ?: "차고지 대기"
                 data == null -> "눌러서 새로고침"
                 a == null -> "도착 예정 없음"
                 else -> a.stopsAway?.let { "${it}정거장 전" } ?: "도착 예정"

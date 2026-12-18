@@ -230,6 +230,7 @@ class WidgetConfigActivity : ComponentActivity() {
             // 설정과 갱신 신호를 함께 저장해야 떠 있는 위젯도 바로 새 설정으로 다시 계산한다.
             updateAppWidgetState(this@WidgetConfigActivity, glanceId) {
                 config.write(it)
+                it[WidgetConfig.PAGE] = 0
                 it[WidgetConfig.TICK] = System.currentTimeMillis()
             }
             setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
