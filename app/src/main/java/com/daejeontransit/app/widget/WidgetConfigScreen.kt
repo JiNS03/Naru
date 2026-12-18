@@ -324,7 +324,7 @@ internal fun WidgetConfigScreen(
  * [state] 가 아직 없으면(불러오는 중) [fallback] 즐겨찾기 이름만으로 그린다.
  */
 @Composable
-private fun WidgetLivePreview(state: WidgetState?, config: WidgetConfig, w: Float, h: Float, fallback: List<Favorite>) {
+internal fun WidgetLivePreview(state: WidgetState?, config: WidgetConfig, w: Float, h: Float, fallback: List<Favorite>) {
     val night = isSystemInDarkTheme()
     val bgPalette = if (WidgetColorRule.darkBackground(config.theme, night)) DarkTransitPalette else LightTransitPalette
     val textPalette = if (WidgetColorRule.lightText(config.theme, config.textTone, night)) DarkTransitPalette else LightTransitPalette
@@ -458,7 +458,7 @@ private fun PreviewContent(
 
 /** 묶음 카드: 제목 + 내용. [onHeaderClick] 가 있으면 제목 줄을 눌러 접고 편다. */
 @Composable
-private fun Section(
+internal fun Section(
     title: String,
     trailing: (@Composable () -> Unit)? = null,
     onHeaderClick: (() -> Unit)? = null,
@@ -481,7 +481,7 @@ private fun Section(
 
 /** 폭을 꽉 채우는 고르기 (칸을 똑같이 나눈다) */
 @Composable
-private fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+internal fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TransitColors.Track).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -514,7 +514,7 @@ private fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T, onSelect:
 /** 줄바꿈되는 칩 묶음 */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun <T> ChipRow(options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Unit) {
+internal fun <T> ChipRow(options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Unit) {
     androidx.compose.foundation.layout.FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -524,7 +524,7 @@ private fun <T> ChipRow(options: List<Pair<T, String>>, selected: T?, onSelect: 
 }
 
 @Composable
-private fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
@@ -535,12 +535,12 @@ private fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (B
 }
 
 @Composable
-private fun SubLabel(text: String) {
+internal fun SubLabel(text: String) {
     Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TransitColors.SubInk, modifier = Modifier.padding(top = 4.dp))
 }
 
 @Composable
-private fun Hint(text: String, warn: Boolean = false) {
+internal fun Hint(text: String, warn: Boolean = false) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = if (warn) TransitColors.UrgentInk else TransitColors.SubInk)
 }
 

@@ -49,18 +49,30 @@ object WidgetUpdater {
         val now = System.currentTimeMillis()
         val last = lastNudge.get()
         if (now - last < 15_000 || !lastNudge.compareAndSet(last, now)) return
-        background.launch { runCatching { if (GlanceAppWidgetManager(context).getGlanceIds(TransitWidget::class.java).isNotEmpty()) updateNow(context) } }
+        background.launch { runCatching { if (allIds(context).isNotEmpty()) updateNow(context) } }
     }
 
     /** 모든 위젯을 다시 계산해 그린다 (갱신 신호를 바꿔야 떠 있는 위젯도 새로 계산한다). */
     suspend fun updateNow(context: Context) {
-        GlanceAppWidgetManager(context).getGlanceIds(TransitWidget::class.java).forEach { bump(context, it) }
+        allIds(context).forEach { bump(context, it) }
+    }
+
+    /** 기본 위젯과 경로 위젯 전부 */
+    suspend fun allIds(context: Context): List<GlanceId> {
+        val m = GlanceAppWidgetManager(context)
+        return m.getGlanceIds(TransitWidget::class.java) + m.getGlanceIds(TransitRouteWidget::class.java)
+    }
+
+    /** 이 위젯이 기본 위젯인지 경로 위젯인지 (홈 화면 위젯 번호의 제공자로 구분) */
+    suspend fun widgetFor(context: Context, id: GlanceId): androidx.glance.appwidget.GlanceAppWidget {
+        val routeIds = GlanceAppWidgetManager(context).getGlanceIds(TransitRouteWidget::class.java)
+        return if (id in routeIds) TransitRouteWidget() else TransitWidget()
     }
 
     /** 위젯 하나를 다시 계산해 그린다. */
     suspend fun bump(context: Context, id: GlanceId) {
         updateAppWidgetState(context, id) { it[WidgetConfig.TICK] = System.currentTimeMillis() }
-        TransitWidget().update(context, id)
+        widgetFor(context, id).update(context, id)
     }
 
     fun schedulePeriodic(context: Context) {
@@ -76,7 +88,7 @@ object WidgetUpdater {
      * 예전에는 위젯마다 알람을 덮어써서, 지하철 없는 위젯이 다른 위젯의 1분 갱신을 꺼 버릴 수 있었다.
      */
     suspend fun scheduleTick(context: Context, id: GlanceId, nextChange: LocalDateTime?) {
-        val ids = GlanceAppWidgetManager(context).getGlanceIds(TransitWidget::class.java).toSet()
+        val ids = allIds(context).toSet()
         nextByWidget.keys.retainAll(ids)
         if (nextChange != null && id in ids) nextByWidget[id] = nextChange else nextByWidget.remove(id)
 
@@ -100,10 +112,14 @@ object WidgetUpdater {
     suspend fun refreshAll(context: Context) {
         val manager = GlanceAppWidgetManager(context)
         val ids = manager.getGlanceIds(TransitWidget::class.java)
-        if (ids.isEmpty()) return
+        val routeIds = manager.getGlanceIds(TransitRouteWidget::class.java)
+        if (ids.isEmpty() && routeIds.isEmpty()) return
         ids.forEach { id ->
             val config = WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, id))
             runCatching { refreshBus(context, config) }
+        }
+        routeIds.forEach { id ->
+            runCatching { RouteWidgetData.refresh(context, RouteWidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, id))) }
         }
         updateNow(context)
     }

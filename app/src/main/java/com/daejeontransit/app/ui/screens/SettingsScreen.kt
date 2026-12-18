@@ -78,8 +78,8 @@ fun SettingsScreen() {
     var stations by remember { mutableStateOf(emptyList<String>()) }
     var pickingStation by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    /** 홈 화면에 놓인 위젯: (위젯 번호, 설정 요약) */
-    var widgets by remember { mutableStateOf(emptyList<Pair<Int, String>>()) }
+    /** 홈 화면에 놓인 위젯: (위젯 번호, 설정 요약, 경로 위젯인지) */
+    var widgets by remember { mutableStateOf(emptyList<Triple<Int, String, Boolean>>()) }
     // 위젯 설정 화면에서 돌아올 때마다 목록을 다시 읽는다.
     LifecycleResumeEffect(Unit) {
         val job = scope.launch { widgets = placedWidgets(context) }
@@ -132,21 +132,26 @@ fun SettingsScreen() {
                 if (widgets.isEmpty()) {
                     Text("홈 화면에 놓인 나루 위젯이 없어요.", style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk)
                 } else {
-                    widgets.forEachIndexed { i, (id, summary) ->
+                    widgets.forEachIndexed { i, (id, summary, route) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("위젯 ${i + 1}", style = MaterialTheme.typography.titleSmall)
+                                Text(if (route) "경로 위젯" else "즐겨찾기 위젯 ${i + 1}", style = MaterialTheme.typography.titleSmall)
                                 Text(summary, style = MaterialTheme.typography.bodySmall)
                             }
-                            OutlinedButton(onClick = { openWidgetConfig(context, id) }) { Text("설정") }
+                            OutlinedButton(onClick = { openWidgetConfig(context, id, route) }) { Text("설정") }
                         }
                     }
                 }
                 val canPin = remember { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }
                 if (canPin) {
-                    OutlinedButton(onClick = {
-                        AppWidgetManager.getInstance(context).requestPinAppWidget(ComponentName(context, TransitWidgetReceiver::class.java), null, null)
-                    }) { Text("홈 화면에 위젯 추가") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            AppWidgetManager.getInstance(context).requestPinAppWidget(ComponentName(context, TransitWidgetReceiver::class.java), null, null)
+                        }) { Text("즐겨찾기 위젯 추가") }
+                        OutlinedButton(onClick = {
+                            AppWidgetManager.getInstance(context).requestPinAppWidget(ComponentName(context, com.daejeontransit.app.widget.TransitRouteWidgetReceiver::class.java), null, null)
+                        }) { Text("경로 위젯 추가") }
+                    }
                 }
                 Help("위젯마다 띄울 즐겨찾기를 따로 고를 수 있어요. 홈 화면에서 위젯을 길게 눌러 설정을 열어도 돼요. 위젯을 누르면 앱 즐겨찾기가 열리고, 오른쪽 위 ↻ 를 누르면 버스 정보를 바로 새로 받아요.")
             }
@@ -274,19 +279,22 @@ private fun <T> Chips(options: List<T>, selected: T, label: (T) -> String, onSel
     }
 }
 
-/** 홈 화면에 놓인 위젯 목록과 설정 요약 */
-private suspend fun placedWidgets(context: Context): List<Pair<Int, String>> = runCatching {
+/** 홈 화면에 놓인 위젯 목록과 설정 요약 (즐겨찾기 위젯, 경로 위젯) */
+private suspend fun placedWidgets(context: Context): List<Triple<Int, String, Boolean>> = runCatching {
     val manager = GlanceAppWidgetManager(context)
     val groups = context.transitApp.favorites.allGroups()
     manager.getGlanceIds(TransitWidget::class.java).map { id ->
         val config = WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, id))
-        manager.getAppWidgetId(id) to config.summary(groups)
+        Triple(manager.getAppWidgetId(id), config.summary(groups), false)
+    } + manager.getGlanceIds(com.daejeontransit.app.widget.TransitRouteWidget::class.java).map { id ->
+        val config = com.daejeontransit.app.widget.RouteWidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, id))
+        Triple(manager.getAppWidgetId(id), if (config.ready) config.header else "출발·도착을 아직 안 정했어요", true)
     }
 }.getOrDefault(emptyList())
 
-private fun openWidgetConfig(context: Context, appWidgetId: Int) {
+private fun openWidgetConfig(context: Context, appWidgetId: Int, route: Boolean = false) {
     context.startActivity(
-        Intent(context, WidgetConfigActivity::class.java)
+        Intent(context, if (route) com.daejeontransit.app.widget.RouteWidgetConfigActivity::class.java else WidgetConfigActivity::class.java)
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             .putExtra(WidgetConfigActivity.EXTRA_FROM_APP, true),
     )

@@ -116,8 +116,9 @@ class TransitWidget : GlanceAppWidget() {
     }
 }
 
+/** 위젯 그리기. 기본 위젯과 경로 위젯이 함께 쓴다 (글자 맞춤·점 넘기기·색이 똑같이 적용된다). */
 @Composable
-private fun WidgetContent(context: Context, state: WidgetState, screen: Int, page: Int, refreshing: Boolean) {
+internal fun WidgetContent(context: Context, state: WidgetState, screen: Int, page: Int, refreshing: Boolean) {
     val size = LocalSize.current
     val c = colorsFor(state)
     val fs = context.resources.configuration.fontScale
@@ -131,14 +132,14 @@ private fun WidgetContent(context: Context, state: WidgetState, screen: Int, pag
         // 위젯을 누르면 앱의 즐겨찾기 화면 (새로고침은 오른쪽 위 ↻ 버튼)
         base.background(c.bg ?: GlanceColor(Color.Transparent))
             .padding(horizontal = if (strip) 10.dp else 14.dp, vertical = if (strip) 6.dp else 10.dp)
-            .clickable(actionStartActivity(favoritesIntent(context))),
+            .clickable(actionStartActivity(tabIntent(context, state.openTab))),
         verticalAlignment = if (strip) Alignment.CenterVertically else Alignment.Top,
     ) {
         if (plan.header) Header(state, c, size.width.value - 28f, m, refreshing)
         if (state.rows.isEmpty()) {
             Spacer(GlanceModifier.height(6.dp))
             Text(
-                if (state.noFavorites) "앱에서 즐겨찾기를 추가하세요" else "보여 줄 즐겨찾기가 없어요. 위젯을 길게 눌러 설정을 바꿔 보세요.",
+                state.emptyText ?: if (state.noFavorites) "앱에서 즐겨찾기를 추가하세요" else "보여 줄 즐겨찾기가 없어요. 위젯을 길게 눌러 설정을 바꿔 보세요.",
                 style = TextStyle(color = c.sub, fontSize = 13.sp),
                 maxLines = if (strip) 1 else 3,
             )
@@ -297,21 +298,25 @@ private fun ListCell(row: WidgetRow, c: WColors, plan: WidgetLayout.Plan, m: Tex
     }
 }
 
-/** 위젯을 누르면 앱의 즐겨찾기 화면으로 (위젯이 보여 주던 목록을 앱에서 그대로 이어 본다) */
-private fun favoritesIntent(context: Context): Intent =
+/** 위젯을 누르면 앱의 그 탭으로 (기본 위젯은 즐겨찾기, 경로 위젯은 길찾기) */
+private fun tabIntent(context: Context, tab: String): Intent =
     Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        putExtra(MainActivity.EXTRA_TAB, "favorites")
+        putExtra(MainActivity.EXTRA_TAB, tab)
     }
 
-/** ↻ 버튼: 이 위젯의 버스 정보를 새로 받아 다시 그린다. 받는 동안 '갱신 중…'을 보인다. */
+/** ↻ 버튼: 이 위젯의 버스 정보를 새로 받아 다시 그린다. 받는 동안 '갱신 중…'을 보인다. 경로 위젯도 같은 버튼. */
 class RefreshAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val widget = WidgetUpdater.widgetFor(context, glanceId)
         updateAppWidgetState(context, glanceId) { it[WidgetConfig.REFRESHING] = true }
-        TransitWidget().update(context, glanceId)
+        widget.update(context, glanceId)
         try {
-            val config = WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId))
-            runCatching { refreshBus(context, config) }
+            val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId)
+            runCatching {
+                if (widget is TransitRouteWidget) RouteWidgetData.refresh(context, RouteWidgetConfig.read(prefs))
+                else refreshBus(context, WidgetConfig.read(prefs))
+            }
         } finally {
             updateAppWidgetState(context, glanceId) { it[WidgetConfig.REFRESHING] = false }
             WidgetUpdater.bump(context, glanceId)
@@ -323,7 +328,7 @@ class RefreshAction : ActionCallback {
 class PageAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         updateAppWidgetState(context, glanceId) { it[WidgetConfig.PAGE] = (((it[WidgetConfig.PAGE] ?: 0) + 1) % 1000) }
-        TransitWidget().update(context, glanceId)
+        WidgetUpdater.widgetFor(context, glanceId).update(context, glanceId)
     }
 }
 

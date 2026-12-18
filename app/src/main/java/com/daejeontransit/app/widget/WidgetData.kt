@@ -48,6 +48,10 @@ data class WidgetState(
     val noFavorites: Boolean,
     /** 다음에 위젯 숫자가 바뀌는 시각. 없으면 null (더 그릴 필요 없음). */
     val nextChange: LocalDateTime?,
+    /** 위젯을 누르면 열 앱 탭 (기본 위젯은 즐겨찾기, 경로 위젯은 길찾기) */
+    val openTab: String = "favorites",
+    /** 보일 줄이 없을 때 문구 (없으면 즐겨찾기 안내) */
+    val emptyText: String? = null,
 )
 
 /**
