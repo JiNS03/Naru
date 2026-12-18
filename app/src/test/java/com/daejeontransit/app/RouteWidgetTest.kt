@@ -37,5 +37,7 @@ class RouteWidgetTest {
         assertEquals("곧", RouteRowText.big(0))
         assertEquals("5분", RouteRowText.big(5))
         assertEquals("–", RouteRowText.big(null))
+        assertEquals("18:07 도착 · 파라곤아파트 승차", RouteRowText.subtitle("18:07", "파라곤아파트"))
+        assertEquals("18:22 도착", RouteRowText.subtitle("18:22", null))
     }
 }

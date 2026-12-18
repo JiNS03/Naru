@@ -118,9 +118,11 @@ data class RouteWidgetConfig(
 
 /**
  * 경로 한 줄 글 만들기 (순수 계산, 단위 테스트 있음).
- * 제목 "608 → 911" (걷기만이면 "걸어서"), 설명 "서대전네거리 · 18:47 도착", 큰 글 첫 탈것까지 남은 시간, 작은 글 "환승 1 · 37분".
+ * 제목 "608 → 911" (걷기만이면 "걸어서"), 설명 "18:47 도착 · 서대전네거리 승차", 큰 글 첫 탈것까지 남은 시간, 작은 글 "환승 1 · 37분".
  */
 object RouteRowText {
+    fun subtitle(arrive: String, board: String?): String = if (board == null) "$arrive 도착" else "$arrive 도착 · $board 승차"
+
     fun title(rides: List<String>): String = if (rides.isEmpty()) "걸어서" else rides.joinToString(" → ")
 
     fun small(transfers: Int, durationSec: Int): String {
@@ -224,10 +226,11 @@ object RouteWidgetData {
         }
         return WidgetRow(
             title = RouteRowText.title(names),
-            subtitle = listOfNotNull(boardName, "${arrive.format(TIME)} 도착").joinToString(" · "),
-            big = RouteRowText.big(minutes),
-            small = RouteRowText.small(it.transfers, it.durationSec),
-            urgent = (minutes ?: 99) <= 2,
+            // 도착 시각을 앞에 (좁으면 정류장 이름이 잘리도록)
+            subtitle = RouteRowText.subtitle(arrive.format(TIME), boardName),
+            big = if (first == null) "도보" else RouteRowText.big(minutes),
+            small = if (first == null) "${(it.durationSec + 59) / 60}분 걸어요" else RouteRowText.small(it.transfers, it.durationSec),
+            urgent = first != null && (minutes ?: 99) <= 2,
             next = if (live) "실시간" else first?.let { "${BusNetworkMath.minuteToClock((it.startSec / 60))} 출발 예상" },
         )
     }

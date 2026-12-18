@@ -350,7 +350,7 @@ internal fun WidgetLivePreview(state: WidgetState?, config: WidgetConfig, w: Flo
                     .clip(RoundedCornerShape(22.dp))
                     .background(bgPalette.surface.copy(alpha = config.bgOpacity / 100f)),
             ) {
-                PreviewContent(plan, shown, header, config, textPalette.ink, textPalette.subInk, textPalette.urgent, state?.updatedAt ?: "12:30")
+                PreviewContent(plan, shown, header, config, textPalette.ink, textPalette.subInk, textPalette.urgent, state?.updatedAt ?: "12:30", state?.emptyText)
             }
         }
     }
@@ -366,6 +366,7 @@ private fun PreviewContent(
     sub: Color,
     urgent: Color,
     time: String,
+    emptyText: String? = null,
 ) {
     val strip = plan.kind == WidgetLayout.Kind.STRIP
     val s = plan.scale
@@ -384,7 +385,7 @@ private fun PreviewContent(
             }
         }
         if (rows.isEmpty()) {
-            Text("보여 줄 즐겨찾기가 없어요", color = sub, fontSize = 13.sp)
+            Text(emptyText ?: "보여 줄 즐겨찾기가 없어요", color = sub, fontSize = 13.sp)
             return@Column
         }
         val area = if (plan.dots) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxSize()
