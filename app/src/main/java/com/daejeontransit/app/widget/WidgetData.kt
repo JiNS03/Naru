@@ -50,6 +50,32 @@ data class WidgetState(
     val nextChange: LocalDateTime?,
 )
 
+/**
+ * 정류장 즐겨찾기를 버스마다 나눈다 (순수 계산, 단위 테스트 있음).
+ * - 고른 노선이 있으면(routeFilter) 고른 순서대로 그 노선만
+ * - 없으면 지금 도착 정보에 있는 노선을 먼저 오는 순서로 (도착 정보가 없으면 정류장 한 줄 그대로)
+ * 나눈 줄은 노선 하나짜리 즐겨찾기처럼 만들어 기존 줄 그리기([busRow])를 그대로 쓴다.
+ */
+object StopRows {
+    fun split(fav: Favorite, data: StopArrivals?): List<Favorite> {
+        val stopName = BusFavorites.labels(fav, null).second.let { if (parseRouteFilter(fav.routeFilter).size == 1) it else fav.title }
+        val chosen = parseRouteFilter(fav.routeFilter).toList()
+        val arrivals = data?.arrivals.orEmpty().sortedForDisplay()
+        val keys: List<Pair<String, String>> = if (chosen.isNotEmpty()) {
+            // 고른 노선: ID 또는 번호. 이름은 도착 정보에서 찾고, 없으면 그대로
+            chosen.map { key ->
+                val a = arrivals.firstOrNull { it.routeId == key || it.routeNo == key }
+                key to (a?.let { BusFavorites.routeName(it.routeNo, it.routeType) } ?: key)
+            }
+        } else {
+            arrivals.mapNotNull { a -> (a.routeId ?: a.routeNo).let { it to BusFavorites.routeName(a.routeNo, a.routeType) } }
+                .distinctBy { it.first }
+        }
+        if (keys.size <= 1 && chosen.isEmpty()) return listOf(fav)
+        return keys.map { (key, name) -> fav.copy(routeFilter = key, title = "${name}번 · $stopName") }
+    }
+}
+
 /** 위젯에 그릴 내용을 계산한다. 지하철은 시간표로, 버스는 마지막으로 받은 도착 정보로. */
 object WidgetData {
     /**
@@ -78,21 +104,25 @@ object WidgetData {
         }
         val nextMinute = now.withSecond(0).withNano(0).plusMinutes(1)
 
-        val rows = favs.map { fav ->
+        val rows = favs.flatMap { fav ->
             when (fav.type) {
                 FavoriteType.SUBWAY -> {
                     val (row, wake) = subwayRow(context, fav, now)
                     if (wake != null) wantAt(wake)
-                    row
+                    listOf(row)
                 }
                 FavoriteType.BUS_STOP -> {
                     val data = busData[fav.placeKey]
-                    val (row, counting) = busRow(context, fav, data, now)
-                    if (counting) wantAt(nextMinute)
-                    row
+                    // 설정에서 켜면 정류장 하나를 버스마다 한 줄로 (고른 노선이 있으면 그 순서대로)
+                    val parts = if (config.expandStops) StopRows.split(fav, data) else listOf(fav)
+                    parts.map { part ->
+                        val (row, counting) = busRow(context, part, data, now)
+                        if (counting) wantAt(nextMinute)
+                        row
+                    }
                 }
             }
-        }
+        }.take(WidgetConfig.MAX_ROWS)
         return WidgetState(
             header = config.header(groups),
             updatedAt = now.format(DateTimeFormatter.ofPattern("HH:mm")),

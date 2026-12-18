@@ -70,6 +70,8 @@ data class WidgetConfig(
      * 화면마다 위젯을 하나씩 두고 삼성 홈의 '위젯 스택'으로 겹치면 옆으로 밀어 넘겨 본다.
      */
     val screen: Int = 1,
+    /** 정류장 즐겨찾기를 버스마다 한 줄씩 펼쳐 보일지 (꺼 두면 정류장 하나에 먼저 오는 버스 한 줄) */
+    val expandStops: Boolean = false,
 ) {
     /** 설정에 맞는 즐겨찾기를 보여 줄 순서대로 고른다. [all] 은 즐겨찾기 화면 순서. */
     fun select(all: List<Favorite>): List<Favorite> {
@@ -115,12 +117,14 @@ data class WidgetConfig(
         p[MAX_ITEMS] = maxItems.coerceIn(0, MAX_ROWS)
         p[THEME] = theme.name
         p[SCREEN] = screen.coerceIn(1, MAX_SCREENS)
+        p[EXPAND_STOPS] = expandStops
     }
 
     /** 다음 화면 위젯에 넘길 설정을 한 줄 글로 (앱 안에만 잠깐 저장) */
     fun encode(): String = listOf(
         source.name, groupId?.toString().orEmpty(), picked.joinToString("."), kind.name, title.replace("|", " "),
         showTime.toString(), showTitle.toString(), bgOpacity.toString(), textTone.name, maxItems.toString(), theme.name, screen.toString(),
+        expandStops.toString(),
     ).joinToString("|")
 
     companion object {
@@ -146,6 +150,7 @@ data class WidgetConfig(
         private val MAX_ITEMS = intPreferencesKey("widget_max_items")
         private val THEME = stringPreferencesKey("widget_theme")
         private val SCREEN = intPreferencesKey("widget_screen")
+        private val EXPAND_STOPS = booleanPreferencesKey("widget_expand_stops")
 
         /** 한 위젯 설정이 몇 번째 화면까지 될 수 있는지 */
         const val MAX_SCREENS = 5
@@ -156,7 +161,7 @@ data class WidgetConfig(
         /** [encode] 를 되돌린다. 형식이 틀리면 null */
         fun decode(text: String): WidgetConfig? = runCatching {
             val f = text.split("|")
-            if (f.size != 12) return null
+            if (f.size != 12 && f.size != 13) return null
             WidgetConfig(
                 source = WidgetSource.valueOf(f[0]),
                 groupId = f[1].toLongOrNull(),
@@ -170,6 +175,7 @@ data class WidgetConfig(
                 maxItems = f[9].toInt().coerceIn(0, MAX_ROWS),
                 theme = WidgetTheme.valueOf(f[10]),
                 screen = f[11].toInt().coerceIn(1, MAX_SCREENS),
+                expandStops = f.getOrNull(12)?.toBooleanStrict() ?: false,
             )
         }.getOrNull()
 
@@ -187,6 +193,7 @@ data class WidgetConfig(
             maxItems = (p[MAX_ITEMS] ?: 0).coerceIn(0, MAX_ROWS),
             theme = p[THEME]?.let { runCatching { WidgetTheme.valueOf(it) }.getOrNull() } ?: WidgetTheme.AUTO,
             screen = (p[SCREEN] ?: 1).coerceIn(1, MAX_SCREENS),
+            expandStops = p[EXPAND_STOPS] ?: false,
         )
 
         /** 위젯 하나에 넣을 수 있는 최대 개수 (넘치면 큰 위젯은 위아래로 밀고, 작은 위젯은 ‹ › 로 넘긴다) */

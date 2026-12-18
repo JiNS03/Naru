@@ -403,10 +403,16 @@ private fun BusFavoriteCard(fav: Favorite, state: BusState?, editMode: Boolean, 
             )
         }
         val data: StopArrivals? = state?.data
+        // 노선을 여러 개 골랐으면 고른 순서대로 (같은 노선은 먼저 오는 것부터), 고른 수만큼
+        val chosen = routes.toList()
         val arrivals = data?.arrivals.orEmpty()
             .filter { it.matchesRouteFilter(routes) }
             .sortedForDisplay()
-            .take(3)
+            .let { list ->
+                if (chosen.size < 2) list.take(3)
+                else list.sortedBy { a -> chosen.indexOfFirst { it == a.routeId || it == a.routeNo }.let { if (it < 0) Int.MAX_VALUE else it } }
+                    .take(chosen.size.coerceIn(3, 6))
+            }
         val clock = rememberRouteClock(arrivals.map { it.routeId }, data?.busNodeId ?: fav.placeKey)
         when {
             arrivals.isNotEmpty() -> arrivals.forEachIndexed { i, a ->

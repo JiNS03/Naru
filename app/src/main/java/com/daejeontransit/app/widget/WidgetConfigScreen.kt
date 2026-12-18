@@ -113,6 +113,7 @@ internal fun WidgetConfigScreen(
     var maxItems by remember { mutableStateOf(initial.maxItems) }
     var theme by remember { mutableStateOf(initial.theme) }
     var screen by remember { mutableStateOf(initial.screen) }
+    var expandStops by remember { mutableStateOf(initial.expandStops) }
     var lookOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val fontScale = LocalDensity.current.fontScale
@@ -121,11 +122,19 @@ internal fun WidgetConfigScreen(
         if (source == WidgetSource.GROUP && groupId == null) groupId = groups.firstOrNull()?.id
     }
 
-    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, showTitle, bgOpacity, textTone, maxItems, theme, screen)
+    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, showTitle, bgOpacity, textTone, maxItems, theme, screen, expandStops)
     val selected = config.select(favorites)
     val (w, h) = size ?: (DEFAULT_W to DEFAULT_H)
+    // 미리보기는 실제 위젯과 같은 계산으로 (버스는 최근에 받은 정보, 0.3초 기다렸다가)
+    var previewState by remember { mutableStateOf<WidgetState?>(null) }
+    LaunchedEffect(config) {
+        delay(300)
+        previewState = runCatching { WidgetData.load(context, config) }.getOrNull()
+    }
+    // 정류장을 버스마다 펼치면 줄 수가 즐겨찾기 수보다 많다
+    val itemCount = previewState?.rows?.size ?: selected.size
     // 위젯과 같은 계산: 자리가 모자라면 한 화면 개수를 줄이고 그만큼 화면을 나눈다
-    val layoutPlan = WidgetLayout.plan(w, h, selected.size, maxItems, fontScale, screen)
+    val layoutPlan = WidgetLayout.plan(w, h, itemCount, maxItems, fontScale, screen)
     val perScreen = maxOf(layoutPlan.count, if (layoutPlan.pages > 1) layoutPlan.wanted else 0).coerceAtLeast(1)
     val screens = layoutPlan.pages
     val shownHere = selected.drop(layoutPlan.start).take(layoutPlan.count)
@@ -139,12 +148,6 @@ internal fun WidgetConfigScreen(
     // 화면 수가 줄면 몇 번째 화면도 맞춘다
     LaunchedEffect(screens) { if (screen > screens) screen = screens.coerceAtLeast(1) }
 
-    // 미리보기는 실제 위젯과 같은 계산으로 (버스는 최근에 받은 정보, 0.3초 기다렸다가)
-    var previewState by remember { mutableStateOf<WidgetState?>(null) }
-    LaunchedEffect(config) {
-        delay(300)
-        previewState = runCatching { WidgetData.load(context, config) }.getOrNull()
-    }
 
     Column(Modifier.fillMaxSize().background(TransitColors.Background).statusBarsPadding().navigationBarsPadding()) {
         // ---- 미리보기 (고정) ----
@@ -184,6 +187,13 @@ internal fun WidgetConfigScreen(
                     if (source != WidgetSource.PICK) {
                         ChoiceRow(WidgetKind.entries.map { it to it.label }, kind) { kind = it }
                     }
+                    if (selected.any { it.type == FavoriteType.BUS_STOP }) {
+                        SwitchRow(
+                            "정류장은 버스마다 한 줄씩",
+                            "정류장 즐겨찾기를 오는 버스마다 나눠 보여 줘요. 보일 버스와 순서는 즐겨찾기 편집에서 골라요.",
+                            expandStops,
+                        ) { expandStops = it }
+                    }
                 }
             }
             if (source == WidgetSource.PICK) {
@@ -203,7 +213,7 @@ internal fun WidgetConfigScreen(
                     if (maxItems > maxFit) Hint("이 크기에는 ${maxFit}개까지만 들어가요. 위젯을 크게 하거나 개수를 줄여 주세요.", warn = true)
                     if (screens > 1 || screen > 1) {
                         Spacer(Modifier.height(4.dp))
-                        Text("고른 ${selected.size}개 → 한 화면 ${perScreen}개씩 ${screens}화면", style = MaterialTheme.typography.titleSmall)
+                        Text("보일 줄 ${itemCount}개 → 한 화면 ${perScreen}개씩 ${screens}화면", style = MaterialTheme.typography.titleSmall)
                         Hint("위젯 아래 점(● ○)을 누르면 다음 화면으로 넘어가요. 모든 휴대폰에서 돼요.")
                         // 선택: 삼성 One UI 의 위젯 스택으로 옆으로 밀어 보기 (지원하는 휴대폰만)
                         Row(
