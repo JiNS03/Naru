@@ -124,9 +124,12 @@ internal fun WidgetConfigScreen(
     val config = WidgetConfig(source, groupId, picked, kind, title, showTime, showTitle, bgOpacity, textTone, maxItems, theme, screen)
     val selected = config.select(favorites)
     val (w, h) = size ?: (DEFAULT_W to DEFAULT_H)
-    val perScreen = WidgetLayout.perScreen(w, h, maxItems)
-    val screens = WidgetLayout.screens(selected.size, perScreen)
-    val shownHere = selected.drop((screen - 1) * perScreen).take(perScreen)
+    // 위젯과 같은 계산: 자리가 모자라면 한 화면 개수를 줄이고 그만큼 화면을 나눈다
+    val layoutPlan = WidgetLayout.plan(w, h, selected.size, maxItems, fontScale, screen)
+    val perScreen = maxOf(layoutPlan.count, if (layoutPlan.pages > 1) layoutPlan.wanted else 0).coerceAtLeast(1)
+    val screens = layoutPlan.pages
+    val shownHere = selected.drop(layoutPlan.start).take(layoutPlan.count)
+    var stackOpen by remember { mutableStateOf(initial.screen > 1) }
     val maxFit = WidgetLayout.maxFit(w, h, fontScale)
     val canSave = when (source) {
         WidgetSource.GROUP -> groupId != null
@@ -200,23 +203,39 @@ internal fun WidgetConfigScreen(
                     if (maxItems > maxFit) Hint("이 크기에는 ${maxFit}개까지만 들어가요. 위젯을 크게 하거나 개수를 줄여 주세요.", warn = true)
                     if (screens > 1 || screen > 1) {
                         Spacer(Modifier.height(4.dp))
-                        Text("고른 ${selected.size}개 → ${perScreen}개씩 ${screens}화면", style = MaterialTheme.typography.titleSmall)
-                        ChoiceRow((1..maxOf(screens, screen).coerceAtMost(WidgetConfig.MAX_SCREENS)).map { it to "${it}화면" }, screen) { screen = it }
-                        Hint("이 위젯은 ${screen}번째 화면을 보여 줘요. 화면마다 위젯을 하나씩 겹쳐 두면(위젯 스택) 옆으로 밀어 넘겨 봐요.")
-                        if (screen < screens && screen < WidgetConfig.MAX_SCREENS) {
-                            OutlinedButton(
-                                onClick = { onAddNext(config, config.copy(screen = screen + 1)) },
-                                enabled = canSave,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                            ) { Text("적용하고 ${screen + 1}화면 위젯 준비") }
-                            Steps(
-                                listOf(
-                                    "위 버튼을 눌러요",
-                                    "홈 화면에서 이 위젯을 길게 눌러 '위젯 스택 만들기'",
-                                    "'나루'를 골라 추가하면 ${screen + 1}화면 설정이 채워져 열려요",
-                                    "'위젯에 적용'을 누르면 끝 (5분 안에)",
-                                ),
+                        Text("고른 ${selected.size}개 → 한 화면 ${perScreen}개씩 ${screens}화면", style = MaterialTheme.typography.titleSmall)
+                        Hint("위젯 아래 점(● ○)을 누르면 다음 화면으로 넘어가요. 모든 휴대폰에서 돼요.")
+                        // 선택: 삼성 One UI 의 위젯 스택으로 옆으로 밀어 보기 (지원하는 휴대폰만)
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { stackOpen = !stackOpen },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("삼성 위젯 스택으로 옆으로 밀어 보기 (선택)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Icon(
+                                if (stackOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                contentDescription = if (stackOpen) "위젯 스택 설명 접기" else "위젯 스택 설명 펼치기",
                             )
+                        }
+                        AnimatedVisibility(stackOpen) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Hint("화면마다 위젯을 하나씩 겹쳐 두는 방법이에요. 최신 One UI 휴대폰에서만 돼요. 이 위젯이 처음 보여 줄 화면:")
+                                ChoiceRow((1..maxOf(screens, screen).coerceAtMost(WidgetConfig.MAX_SCREENS)).map { it to "${it}화면" }, screen) { screen = it }
+                                if (screen < screens && screen < WidgetConfig.MAX_SCREENS) {
+                                    OutlinedButton(
+                                        onClick = { onAddNext(config, config.copy(screen = screen + 1)) },
+                                        enabled = canSave,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    ) { Text("적용하고 ${screen + 1}화면 위젯 준비") }
+                                    Steps(
+                                        listOf(
+                                            "위 버튼을 눌러요",
+                                            "홈 화면에서 이 위젯을 길게 눌러 '위젯 스택 만들기'",
+                                            "'나루'를 골라 추가하면 ${screen + 1}화면 설정이 채워져 열려요",
+                                            "'위젯에 적용'을 누르면 끝 (5분 안에)",
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -358,8 +377,9 @@ private fun PreviewContent(
             Text("보여 줄 즐겨찾기가 없어요", color = sub, fontSize = 13.sp)
             return@Column
         }
+        val area = if (plan.dots) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxSize()
         when (plan.kind) {
-            WidgetLayout.Kind.STRIP -> Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            WidgetLayout.Kind.STRIP -> Row(area, verticalAlignment = Alignment.CenterVertically) {
                 rows.forEach { r ->
                     if (plan.compact) {
                         Row(Modifier.weight(1f).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -375,7 +395,7 @@ private fun PreviewContent(
                     }
                 }
             }
-            WidgetLayout.Kind.HERO -> Column(Modifier.fillMaxSize()) {
+            WidgetLayout.Kind.HERO -> Column(area) {
                 val r = rows.first()
                 Text(r.title, color = ink, fontSize = (15 * s).sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(r.subtitle, color = sub, fontSize = (12 * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -384,7 +404,7 @@ private fun PreviewContent(
                 Text(r.small, color = sub, fontSize = (12 * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (plan.showNext) r.next?.let { Text(it, color = sub, fontSize = (12 * s).sp, maxLines = 1) }
             }
-            WidgetLayout.Kind.LIST -> Column(Modifier.fillMaxSize()) {
+            WidgetLayout.Kind.LIST -> Column(area) {
                 rows.forEach { r ->
                     Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center) {
                         if (plan.compact) {
@@ -411,6 +431,14 @@ private fun PreviewContent(
                         }
                     }
                 }
+            }
+        }
+        if (plan.dots) {
+            Box(Modifier.fillMaxWidth().height((if (strip) WidgetLayout.STRIP_DOTS_DP else WidgetLayout.DOTS_DP).dp), contentAlignment = Alignment.Center) {
+                Text(
+                    (0 until plan.pages).joinToString(" ") { if (it == plan.pageIndex) "●" else "○" },
+                    color = sub, fontSize = (if (strip) 7 else 9).sp, maxLines = 1,
+                )
             }
         }
     }

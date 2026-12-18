@@ -111,18 +111,18 @@ class TransitWidget : GlanceAppWidget() {
                 WidgetUpdater.scheduleTick(context, id, next.nextChange)
             }
             // 새로고침 표시는 데이터를 다시 계산하지 않고 그림만 바꾼다.
-            WidgetContent(context, state, screen = config.screen, refreshing = prefs[WidgetConfig.REFRESHING] == true)
+            WidgetContent(context, state, screen = config.screen, page = prefs[WidgetConfig.PAGE] ?: 0, refreshing = prefs[WidgetConfig.REFRESHING] == true)
         }
     }
 }
 
 @Composable
-private fun WidgetContent(context: Context, state: WidgetState, screen: Int, refreshing: Boolean) {
+private fun WidgetContent(context: Context, state: WidgetState, screen: Int, page: Int, refreshing: Boolean) {
     val size = LocalSize.current
     val c = colorsFor(state)
     val fs = context.resources.configuration.fontScale
     val m = remember(context) { TextMeasure(context) }
-    val plan = WidgetLayout.plan(size.width.value, size.height.value, state.rows.size, state.maxItems, fs, screen)
+    val plan = WidgetLayout.plan(size.width.value, size.height.value, state.rows.size, state.maxItems, fs, screen, page)
     val strip = plan.kind == WidgetLayout.Kind.STRIP
     // 바탕을 '위젯 배경'(android:id/background)으로 알린다. 삼성 One UI 홈은 배경을 안 그린 위젯에 자기 반투명 배경을
     // 깔아서, '배경 없음'이 '반투명'처럼 보였다. 배경 없음이면 완전히 투명한 색을 위젯 배경으로 직접 준다.
@@ -151,15 +151,34 @@ private fun WidgetContent(context: Context, state: WidgetState, screen: Int, ref
             Text("이 화면에 보여 줄 즐겨찾기가 없어요. 위젯을 길게 눌러 '몇 번째 화면'을 바꿔 보세요.", style = TextStyle(color = c.sub, fontSize = 13.sp), maxLines = 3)
             return@Column
         }
+        // 점 줄이 있으면 내용은 남는 높이만, 점 줄은 맨 아래
+        val area = if (plan.dots) GlanceModifier.fillMaxWidth().defaultWeight() else GlanceModifier.fillMaxSize()
         when (plan.kind) {
-            WidgetLayout.Kind.STRIP -> Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            WidgetLayout.Kind.STRIP -> Row(area, verticalAlignment = Alignment.CenterVertically) {
                 rows.forEach { row -> StripCell(row, c, plan, m, GlanceModifier.defaultWeight()) }
             }
-            WidgetLayout.Kind.HERO -> HeroCell(rows.first(), c, plan, m, GlanceModifier.fillMaxSize())
-            WidgetLayout.Kind.LIST -> Column(GlanceModifier.fillMaxSize()) {
+            WidgetLayout.Kind.HERO -> HeroCell(rows.first(), c, plan, m, area)
+            WidgetLayout.Kind.LIST -> Column(area) {
                 rows.forEach { row -> ListCell(row, c, plan, m, GlanceModifier.defaultWeight()) }
             }
         }
+        if (plan.dots) PageDots(plan, c, if (strip) WidgetLayout.STRIP_DOTS_DP else WidgetLayout.DOTS_DP)
+    }
+}
+
+/**
+ * 아래 가운데 점(● ○ ○). 누르면 다음 화면 (마지막 다음은 처음). 모든 안드로이드 홈 화면에서 된다.
+ * 점 줄 전체 폭이 누르는 자리라 작은 점을 정확히 누를 필요가 없다.
+ */
+@Composable
+private fun PageDots(plan: WidgetLayout.Plan, c: WColors, heightDp: Float) {
+    val dots = (0 until plan.pages).joinToString(" ") { if (it == plan.pageIndex) "●" else "○" }
+    Row(
+        GlanceModifier.fillMaxWidth().height(heightDp.dp).clickable(actionRunCallback<PageAction>()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(dots, style = TextStyle(color = c.sub, fontSize = (if (heightDp < 14f) 7 else 9).sp), maxLines = 1)
     }
 }
 
@@ -297,6 +316,14 @@ class RefreshAction : ActionCallback {
             updateAppWidgetState(context, glanceId) { it[WidgetConfig.REFRESHING] = false }
             WidgetUpdater.bump(context, glanceId)
         }
+    }
+}
+
+/** 점 줄을 누르면 다음 화면. 데이터는 다시 받지 않고 그림만 바꾼다. */
+class PageAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        updateAppWidgetState(context, glanceId) { it[WidgetConfig.PAGE] = (((it[WidgetConfig.PAGE] ?: 0) + 1) % 1000) }
+        TransitWidget().update(context, glanceId)
     }
 }
 

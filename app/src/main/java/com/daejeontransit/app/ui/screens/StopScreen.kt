@@ -170,7 +170,7 @@ fun StopScreen(
         error?.let {
             Text(it, color = TransitColors.UrgentInk, modifier = Modifier.padding(20.dp))
         }
-        val clock = rememberRouteClock(data?.arrivals.orEmpty().map { it.routeId })
+        val clock = rememberRouteClock(data?.arrivals.orEmpty().map { it.routeId }, data?.busNodeId ?: stopId)
         // 아래로 쓸어내리면 도착 정보를 바로 새로 받는다.
         PullToRefreshBox(isRefreshing = loading, onRefresh = { scope.launch { load(force = true) } }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {

@@ -407,7 +407,7 @@ private fun BusFavoriteCard(fav: Favorite, state: BusState?, editMode: Boolean, 
             .filter { it.matchesRouteFilter(routes) }
             .sortedForDisplay()
             .take(3)
-        val clock = rememberRouteClock(arrivals.map { it.routeId })
+        val clock = rememberRouteClock(arrivals.map { it.routeId }, data?.busNodeId ?: fav.placeKey)
         when {
             arrivals.isNotEmpty() -> arrivals.forEachIndexed { i, a ->
                 if (i > 0) ThinDivider()

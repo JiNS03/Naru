@@ -109,6 +109,9 @@ class DirectionsRepository(
 
     suspend fun attribution(): String = load()?.attribution.orEmpty()
 
+    /** 노선의 정류장마다 기점부터 걸리는 누적 초 (bus_network.routeStops 순서). 없으면 null */
+    suspend fun routeTimes(routeId: String): List<Int>? = load()?.routeTimes?.get(routeId)
+
     suspend fun stations(): List<StationPoint> = load()?.stations.orEmpty()
 
     /** 요일 종류에 맞는 망. 처음 한 번은 시간표를 읽어 만든다. */

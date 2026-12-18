@@ -37,6 +37,8 @@ class TransitApp : Application() {
     /** 저상버스 차량 목록 (앱 내장) */
     val vehicles by lazy { BusVehicles(this) }
     val directions by lazy { DirectionsRepository(this, busNetwork, timetables) }
+    /** 출발 전 버스가 정류장에 올 예상 시각 계산 */
+    val eta by lazy { com.daejeontransit.app.data.bus.BusEta(busNetwork, directions) }
     val settings by lazy { Settings(this) }
     val lastTrainScheduler by lazy { LastTrainScheduler(this) }
 

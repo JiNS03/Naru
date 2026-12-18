@@ -136,6 +136,9 @@ data class WidgetConfig(
         private val SHOW_TIME = booleanPreferencesKey("widget_show_time")
         private val SHOW_TITLE = booleanPreferencesKey("widget_show_title")
 
+        /** 아래 점을 눌러 넘긴 횟수 (설정 값 아님). 설정을 바꾸면 0으로 */
+        val PAGE = intPreferencesKey("widget_page")
+
         /** 새로고침 중 표시 (설정 값 아님) */
         val REFRESHING = booleanPreferencesKey("widget_refreshing")
         private val BG_OPACITY = intPreferencesKey("widget_bg_opacity")

@@ -5,6 +5,7 @@ import com.daejeontransit.app.data.fav.BusFavorites
 import android.content.Context
 import com.daejeontransit.app.data.bus.BusArrival
 import com.daejeontransit.app.data.bus.BusNetworkMath
+import com.daejeontransit.app.data.bus.BusEtaMath
 import com.daejeontransit.app.data.bus.StopArrivals
 import com.daejeontransit.app.data.bus.matchesRouteFilter
 import com.daejeontransit.app.data.bus.parseRouteFilter
@@ -160,10 +161,18 @@ object WidgetData {
             "다음 " + (if (routes.size == 1) "" else "${b.routeNo} ") + (if (m <= 0) "곧" else "${m}분")
         }
         // 차고지 대기 버스는 남은 시간 대신 기점 출발 예정 시각 (배차 간격 기준 예상)
+        var waitingEta: Int? = null
         val waiting = a?.takeIf { it.isWaitingAtGarage }?.let { w ->
             val route = w.routeId?.let { app.busNetwork.route(it) }
             val dayKey = app.timetables.dayTypeFor(now).key
-            BusNetworkMath.waitingLabel(route, dayKey, now.hour * 60 + now.minute, w.routeId?.let { app.departures.minutes(it, dayKey) }.orEmpty()).first
+            val learned = w.routeId?.let { app.departures.minutes(it, dayKey) }.orEmpty()
+            val nowMin = now.hour * 60 + now.minute
+            // 출발 전 버스가 이 정류장에 올 예상 (기점 출발 + 걸리는 시간)
+            waitingEta = BusNetworkMath.waitingDeparture(route, dayKey, nowMin, learned)?.let { dep ->
+                val offsets = w.routeId?.let { runCatching { app.eta.offsets(it, data?.busNodeId ?: fav.placeKey) }.getOrNull() }.orEmpty()
+                BusEtaMath.pick(offsets, w.destination)?.let { BusEtaMath.arriveMinute(dep, it) }
+            }
+            BusNetworkMath.waitingLabel(route, dayKey, nowMin, learned).first
         }
         // 받은 뒤 지난 시간만큼 뺀 남은 분
         val remain = a?.takeIf { waiting == null }?.let { arr ->
@@ -182,7 +191,7 @@ object WidgetData {
             subtitle = note ?: if (routeLabel != null) stopLabel else "버스",
             big = waiting?.removeSuffix(" 출발") ?: remain?.let { if (it <= 0) "곧" else "${it}분" } ?: "-",
             small = when {
-                waiting != null -> "차고지 대기"
+                waiting != null -> waitingEta?.let { "여기 약 ${BusNetworkMath.minuteToClock(it)}" } ?: "차고지 대기"
                 data == null -> "눌러서 새로고침"
                 a == null -> "도착 예정 없음"
                 else -> a.stopsAway?.let { "${it}정거장 전" } ?: "도착 예정"
