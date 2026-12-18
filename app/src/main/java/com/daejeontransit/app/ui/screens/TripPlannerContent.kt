@@ -486,12 +486,22 @@ fun TripPlannerContent(
                     }
                     // 지금 갈 수 있는 경로를 먼저, 운행이 끝나 지금은 못 타는 경로는 참고로 아래에.
                     if (liveCount == 0) item { NoticeBox("지금은 운행이 끝났어요. 경로와 첫차 시각을 참고하세요.") }
-                    if (liveCount > 0) item { SectionLabel("지금 갈 수 있는 경로") }
+                    if (liveCount > 0) item {
+                        Column {
+                            SectionLabel("지금 갈 수 있는 경로 · 추천 순")
+                            Text(
+                                "걸리는 시간에 환승(한 번에 5분)과 걷기를 더 쳐서, 덜 번거롭고 빨리 가는 순서로 보여 줘요.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TransitColors.SubInk,
+                            )
+                        }
+                    }
                     itemsIndexed(all) { i, t ->
                         if (i == liveCount && liveCount > 0) SectionLabel("운행이 끝난 탈것이 있는 경로", modifier = Modifier.padding(bottom = 8.dp))
                         TripCard(
                             t, onClick = { selected = i }, onShowOnMap = { preview = i }, onMap = i == preview,
                             fastestArrive = all.filter { it.runningNow }.minOfOrNull { it.itinerary.arriveSec },
+                            recommended = i == 0 && t.runningNow && liveCount > 1,
                         )
                     }
                     item {
@@ -624,7 +634,15 @@ private fun lookOf(trip: PlannedTrip, leg: Leg): LegLook = when (leg) {
 
 /** 경로 후보 카드: 큰 소요 시간·도착 시각, 구간 비율 막대, 구간 순서, 탈것별 운행 상태 */
 @Composable
-private fun TripCard(trip: PlannedTrip, onClick: () -> Unit, onShowOnMap: () -> Unit, onMap: Boolean, fastestArrive: Int? = null) {
+private fun TripCard(
+    trip: PlannedTrip,
+    onClick: () -> Unit,
+    onShowOnMap: () -> Unit,
+    onMap: Boolean,
+    fastestArrive: Int? = null,
+    /** 추천 순 맨 위 경로 ("추천" 표시) */
+    recommended: Boolean = false,
+) {
     val it = trip.itinerary
     val rides = it.legs.filterIsInstance<Leg.Ride>()
     val chain = it.legs.joinToString(" → ") { leg ->
@@ -686,14 +704,26 @@ private fun TripCard(trip: PlannedTrip, onClick: () -> Unit, onShowOnMap: () -> 
                 )
             }
         }
-        Text(
-            listOfNotNull(
-                if (rides.isEmpty()) "걷기만" else if (it.transfers == 0) "환승 없음" else "환승 ${it.transfers}번",
-                "걷기 ${minutes(it.walkSec)}분",
-            ).joinToString(" · "),
-            style = MaterialTheme.typography.bodyMedium,
-            color = TransitColors.SubInk,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (recommended) {
+                Text(
+                    "추천",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TransitColors.OnPrimary,
+                    modifier = Modifier.padding(end = 8.dp).clip(RoundedCornerShape(6.dp))
+                        .background(TransitColors.Primary).padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            Text(
+                listOfNotNull(
+                    if (rides.isEmpty()) "걷기만" else if (it.transfers == 0) "환승 없음" else "환승 ${it.transfers}번",
+                    "걷기 ${minutes(it.walkSec)}분",
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = TransitColors.SubInk,
+            )
+        }
         ModeBar(trip)
         // 구간 순서: 아이콘 + 이름 + 분
         Row(
@@ -816,9 +846,16 @@ private fun TripDetail(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
+            // 출발·도착 이름이 길면 한 줄에 다 안 들어가 잘렸다. 두 줄로 나누고, 그래도 길면 줄을 바꿔 다 보인다.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "경로 목록으로") }
-                Text("$originName → ${dest.name}", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Column(
+                    Modifier.weight(1f).padding(start = 4.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = "$originName 에서 ${dest.name} 까지" },
+                ) {
+                    Text(originName, style = MaterialTheme.typography.bodyMedium, color = TransitColors.SubInk)
+                    Text("→ ${dest.name}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
             }
         }
         item {

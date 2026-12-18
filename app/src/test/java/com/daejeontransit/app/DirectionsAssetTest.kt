@@ -9,6 +9,7 @@ import com.daejeontransit.app.data.directions.Pattern
 import com.daejeontransit.app.data.directions.Place
 import com.daejeontransit.app.data.directions.RaptorEngine
 import com.daejeontransit.app.data.directions.TransitNetwork
+import com.daejeontransit.app.data.directions.TripRanking
 import com.daejeontransit.app.data.subway.TimetableEngine
 import com.daejeontransit.app.data.subway.TimetableFile
 import kotlinx.serialization.json.Json
@@ -55,7 +56,8 @@ class DirectionsAssetTest {
         }
     } + " = ${it.durationSec / 60}분"
 
-    private fun assertConsistent(results: List<Itinerary>) {
+    /** [byArrive]: 기본 탐색 결과는 도착 순. 다른 경로까지 모은 결과는 추천 순이라 따로 검사한다. */
+    private fun assertConsistent(results: List<Itinerary>, byArrive: Boolean = true) {
         for (it in results) {
             var prevEnd = Int.MIN_VALUE
             for (leg in it.legs) {
@@ -68,7 +70,7 @@ class DirectionsAssetTest {
                 prevEnd = leg.endSec
             }
         }
-        assertEquals(results.map { it.arriveSec }.sorted(), results.map { it.arriveSec })
+        if (byArrive) assertEquals(results.map { it.arriveSec }.sorted(), results.map { it.arriveSec })
     }
 
     @Test fun `망 구성 - 지하철 두 방향과 대부분의 버스 노선`() {
@@ -114,7 +116,7 @@ class DirectionsAssetTest {
         assertTrue(r.all { it.legs.any { l -> l is Leg.Ride } })
     }
 
-    @Test fun `실제 데이터 - 5분 안의 다른 경로를 더 찾고 시간이 오래 걸리지 않는다`() {
+    @Test fun `실제 데이터 - 다른 경로를 더 찾아 추천 순으로, 시간이 오래 걸리지 않는다`() {
         val stop = bus.stops.first { it.name == "국립중앙과학관입구" }
         val dj = stationNode("대전역")
         val to = Place(net.nodes[dj].lat, net.nodes[dj].lng, "대전역", node = dj)
@@ -125,12 +127,10 @@ class DirectionsAssetTest {
         val ms = (System.nanoTime() - started) / 1_000_000
         println("기본 ${base.size}개 → 다른 경로 포함 ${r.size}개, ${ms}ms")
         r.forEach { println("  ${describe(it)}") }
-        assertConsistent(r)
+        assertConsistent(r, byArrive = false)
         assertTrue(r.size >= base.size)
-        val best = r.minOf { it.arriveSec }
-        // 기본 결과가 아닌 것은 모두 가장 빠른 경로 + 5분 안
-        val baseSet = base.map { it.arriveSec to it.legs.size }.toSet()
-        assertTrue(r.filter { (it.arriveSec to it.legs.size) !in baseSet }.all { it.arriveSec <= best + RaptorEngine.ALTERNATIVE_SLACK_SEC })
+        // 추천 순 (체감 시간이 짧은 순)
+        assertTrue(r.zipWithNext().all { (a, b) -> TripRanking.cost(a) <= TripRanking.cost(b) })
         assertTrue("너무 느림: ${ms}ms", ms < 5_000)
     }
 

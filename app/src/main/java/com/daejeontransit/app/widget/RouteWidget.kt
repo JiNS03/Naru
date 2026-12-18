@@ -33,7 +33,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * '나루 경로' 위젯의 설정: 출발·도착(좌표와 이름), 탈것, 최대 환승, 모양.
+ * '나루 경로' 위젯의 설정: 출발·도착(좌표와 이름), 탈것, 최대 환승, 고정한 경로, 모양.
  * 출발·도착은 좌표로 둔다 (역·정류장 번호나 망 순번은 데이터가 바뀌면 달라질 수 있어서). 길찾기가 좌표에서 가까운
  * 정류장·역까지 걸어서 찾는다. 휴대폰 안 위젯 상태에만 저장한다.
  */
@@ -52,6 +52,8 @@ data class RouteWidgetConfig(
     val bgOpacity: Int = 100,
     val textTone: WidgetTextTone = WidgetTextTone.AUTO,
     val theme: WidgetTheme = WidgetTheme.AUTO,
+    /** 사용자가 고른 경로 (고른 순서대로). 비어 있으면 추천 순으로 자동 */
+    val picks: List<RoutePick> = emptyList(),
 ) {
     val ready: Boolean get() = fromName.isNotBlank() && toName.isNotBlank()
 
@@ -72,6 +74,7 @@ data class RouteWidgetConfig(
         p[BG] = bgOpacity.coerceIn(0, 100)
         p[TONE] = textTone.name
         p[THEME] = theme.name
+        p[PICKS] = picks.take(MAX_ROUTES).joinToString("\n") { it.encode() }
     }
 
     companion object {
@@ -91,6 +94,7 @@ data class RouteWidgetConfig(
         private val BG = intPreferencesKey("route_bg")
         private val TONE = stringPreferencesKey("route_tone")
         private val THEME = stringPreferencesKey("route_theme")
+        private val PICKS = stringPreferencesKey("route_picks")
 
         /** 저장된 값이 깨졌거나 없으면 기본값 (좌표가 대전 밖이면 비운다) */
         fun read(p: Preferences): RouteWidgetConfig {
@@ -111,7 +115,41 @@ data class RouteWidgetConfig(
                 bgOpacity = (p[BG] ?: 100).coerceIn(0, 100),
                 textTone = p[TONE]?.let { runCatching { WidgetTextTone.valueOf(it) }.getOrNull() } ?: WidgetTextTone.AUTO,
                 theme = p[THEME]?.let { runCatching { WidgetTheme.valueOf(it) }.getOrNull() } ?: WidgetTheme.AUTO,
+                // 출발·도착이 없으면 고른 경로도 의미가 없다
+                picks = if (fromOk && toOk) p[PICKS].orEmpty().split("\n").mapNotNull { RoutePick.decode(it) }.distinct().take(MAX_ROUTES) else emptyList(),
             )
+        }
+    }
+}
+
+/**
+ * 경로 위젯에 고정한 경로 하나: 탈 버스 노선 ID(타는 순서)와 보일 이름("608 → 911").
+ * 위젯 상태에 한 줄 글로 저장한다. 읽을 때 형식을 검사한다 (노선 ID 는 영숫자, 이름은 정해진 글자만).
+ */
+data class RoutePick(val routeIds: List<String>, val title: String) {
+    fun encode(): String = routeIds.joinToString(">") + "|" + title
+
+    companion object {
+        const val MAX_TITLE = 60
+        private val ID = Regex("""^[0-9A-Za-z_-]{1,24}$""")
+        private val TITLE = Regex("""^[\p{IsHangul}\p{L}\p{N} .,·()\-_→]+$""")
+
+        fun decode(text: String): RoutePick? {
+            val i = text.indexOf('|')
+            if (i <= 0) return null
+            val ids = text.substring(0, i).split(">")
+            val title = text.substring(i + 1)
+            if (ids.size > RaptorEngine.MAX_TRANSFERS + 1 || !ids.all { ID.matches(it) }) return null
+            if (title.isBlank() || title.length > MAX_TITLE || !TITLE.matches(title)) return null
+            return RoutePick(ids, title)
+        }
+
+        /** 찾은 경로에서 만든다. 버스만 타는 경로가 아니면 null */
+        fun of(trip: PlannedTrip): RoutePick? {
+            val rides = trip.itinerary.legs.filterIsInstance<Leg.Ride>()
+            if (rides.isEmpty()) return null
+            val buses = rides.map { trip.network.patterns[it.pattern] as? Pattern.Bus ?: return null }
+            return decode(buses.joinToString(">") { it.routeId } + "|" + RouteRowText.title(buses.map { it.name }).take(MAX_TITLE))
         }
     }
 }
@@ -159,30 +197,53 @@ object RouteWidgetData {
             openTab = "directions",
         )
         if (!config.ready) return base.copy(emptyText = "위젯을 길게 눌러 출발과 도착을 정해 주세요.")
-        val app = context.transitApp
-        val trips = runCatching {
-            app.directions.plan(
-                Place(config.fromLat, config.fromLng, config.fromName),
-                Place(config.toLat, config.toLng, config.toName),
-                now, TravelMode.BUS, config.maxTransfers,
-            )
-        }.getOrDefault(emptyList())
+        val nextMinute = now.withSecond(0).withNano(0).plusMinutes(1)
+        if (config.picks.isNotEmpty()) {
+            // 고른 경로: 고른 순서대로 한 줄씩. 지금 운행하지 않으면 그렇다고 보여 준다.
+            val rows = pickedTrips(context, config, now).map { (pick, trip) ->
+                when {
+                    trip == null -> WidgetRow(pick.title, "이 경로를 지금 데이터에서 못 찾았어요", "–", "다시 골라 주세요", urgent = false)
+                    !trip.runningNow -> WidgetRow(pick.title, "지금은 운행하지 않아요", "끝", "첫차는 앱에서", urgent = false, link = linkFor(config, trip))
+                    else -> rowFor(context, trip, now).copy(title = pick.title, link = linkFor(config, trip))
+                }
+            }
+            return base.copy(rows = rows, nextChange = nextMinute)
+        }
+        val trips = autoTrips(context, config, now)
         // 버스 경로만 (걷기만 하는 경로는 뺀다)
         val live = trips.filter { it.runningNow && hasRide(it) }.take(RouteWidgetConfig.MAX_ROUTES)
         if (live.isEmpty()) {
             return base.copy(emptyText = if (trips.none(::hasRide)) "이 경로로 가는 버스가 없어요. 가까우면 걸어가도 돼요." else "지금은 버스 운행이 끝났어요. 첫차 시간은 앱 길찾기에서 볼 수 있어요.")
         }
         val rows = live.map { rowFor(context, it, now).copy(link = linkFor(config, it)) }
-        return base.copy(rows = rows, nextChange = now.withSecond(0).withNano(0).plusMinutes(1))
+        return base.copy(rows = rows, nextChange = nextMinute)
+    }
+
+    /** 자동: 버스로 가는 경로 후보 (추천 순) */
+    suspend fun autoTrips(context: Context, config: RouteWidgetConfig, now: LocalDateTime): List<PlannedTrip> = runCatching {
+        context.transitApp.directions.plan(
+            Place(config.fromLat, config.fromLng, config.fromName),
+            Place(config.toLat, config.toLng, config.toName),
+            now, TravelMode.BUS, config.maxTransfers,
+        )
+    }.getOrDefault(emptyList())
+
+    /** 고른 경로마다 지금 탈 수 있는 경로 (못 찾으면 null) */
+    private suspend fun pickedTrips(context: Context, config: RouteWidgetConfig, now: LocalDateTime): List<Pair<RoutePick, PlannedTrip?>> {
+        val from = Place(config.fromLat, config.fromLng, config.fromName)
+        val to = Place(config.toLat, config.toLng, config.toName)
+        return config.picks.map { pick ->
+            pick to runCatching { context.transitApp.directions.planVia(from, to, now, pick.routeIds) }.getOrNull()
+        }
     }
 
     /** ↻ 버튼: 경로들의 첫 버스 정류장 도착 정보를 새로 받는다 */
     suspend fun refresh(context: Context, config: RouteWidgetConfig) {
         if (!config.ready) return
         val app = context.transitApp
-        val trips = runCatching {
-            app.directions.plan(Place(config.fromLat, config.fromLng, config.fromName), Place(config.toLat, config.toLng, config.toName), LocalDateTime.now(), TravelMode.BUS, config.maxTransfers)
-        }.getOrDefault(emptyList())
+        val now = LocalDateTime.now()
+        val trips = if (config.picks.isNotEmpty()) pickedTrips(context, config, now).mapNotNull { it.second }
+        else autoTrips(context, config, now)
         trips.filter { it.runningNow && hasRide(it) }.take(RouteWidgetConfig.MAX_ROUTES).mapNotNull { firstBusStop(it)?.second }.distinct()
             .forEach { runCatching { app.bus.arrivals(it, force = true) } }
     }
@@ -243,7 +304,7 @@ object RouteWidgetData {
 }
 
 /**
- * '나루 경로' 위젯: 정한 출발→도착으로 가는 방법을 빠른 순서로. 첫 버스는 실시간 도착.
+ * '나루 경로' 위젯: 정한 출발→도착으로 가는 버스 경로를 고른 순서(안 고르면 추천 순)로. 첫 버스는 실시간 도착.
  * 그리기는 기본 위젯([WidgetContent])과 같아서 크기별 글자 맞춤·점 넘기기·색이 똑같이 적용된다.
  */
 class TransitRouteWidget : GlanceAppWidget() {
@@ -265,7 +326,7 @@ class TransitRouteWidget : GlanceAppWidget() {
                 state = next
                 WidgetUpdater.scheduleTick(context, id, next.nextChange)
             }
-            WidgetContent(context, state, screen = 1, page = prefs[WidgetConfig.PAGE] ?: 0, refreshing = prefs[WidgetConfig.REFRESHING] == true)
+            WidgetContent(context, state, page = prefs[WidgetConfig.PAGE] ?: 0, refreshing = prefs[WidgetConfig.REFRESHING] == true)
         }
     }
 }

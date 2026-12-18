@@ -7,6 +7,7 @@ import com.daejeontransit.app.data.directions.Pattern
 import com.daejeontransit.app.data.directions.Place
 import com.daejeontransit.app.data.directions.RaptorEngine
 import com.daejeontransit.app.data.directions.TransitNetwork
+import com.daejeontransit.app.data.directions.TripRanking
 import com.daejeontransit.app.data.directions.TransitNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -161,7 +162,7 @@ class RaptorEngineTest {
         assertEquals(3, RaptorEngine.roundsFor(2))
     }
 
-    @Test fun `가장 빠른 경로보다 5분 안에 도착하는 다른 경로도 보여 준다`() {
+    @Test fun `가장 빠른 경로 말고 다른 경로도 시간으로 자르지 않고 보여 준다`() {
         // A(0) → C(1) 직행 버스 셋: 10분, 13분, 30분 (모두 배차 10분, 08:00 출발이면 08:05 탑승)
         val nodes = listOf(node("A", 36.00), node("C", 36.30))
         val patterns = listOf(
@@ -175,8 +176,21 @@ class RaptorEngineTest {
 
         val r = RaptorEngine.planWithAlternatives(net, at(net, 0), at(net, 1), hms(8, 0))
         val names = r.map { (net.patterns[(it.legs.single() as Leg.Ride).pattern] as Pattern.Bus).name }
-        assertEquals(listOf("빠른", "조금느린"), names) // 3분 늦는 것은 넣고, 20분 늦는 것은 뺀다
+        // 시간으로 자르지 않고 모두, 추천 순 (여기서는 환승·걷기가 같아 빠른 순)
+        assertEquals(listOf("빠른", "조금느린", "아주느린"), names)
         assertTrue(r.zipWithNext().all { (a, b) -> a.arriveSec <= b.arriveSec })
+    }
+
+    @Test fun `추천 순서는 환승과 걷기를 시간에 더해 따진다`() {
+        fun it(min: Int, transfers: Int, walkMin: Int) = Itinerary(emptyList(), 0, min * 60, transfers, walkMin * 60)
+        val direct = it(28, 0, 4)       // 28 + 0 + 2 = 30분
+        val twoTransfers = it(25, 2, 4) // 25 + 10 + 2 = 37분
+        val walky = it(26, 0, 16)       // 26 + 0 + 8 = 34분
+        assertEquals(listOf(direct, walky, twoTransfers), TripRanking.sort(listOf(twoTransfers, walky, direct)))
+        // 체감 시간이 같으면 일찍 도착하는 것
+        val a = it(30, 0, 0)
+        val b = it(25, 1, 0)
+        assertEquals(listOf(b, a), TripRanking.sort(listOf(a, b)))
     }
 
     @Test fun `다른 경로가 없으면 기본 결과 그대로`() {

@@ -89,10 +89,6 @@ class TransitWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        // 새로 놓은 위젯에 설정이 없으면 '다음 화면 위젯 추가'로 넘겨 둔 설정을 가져간다.
-        if (!WidgetConfig.isConfigured(getAppWidgetState(context, PreferencesGlanceStateDefinition, id))) {
-            WidgetPending.take(context)?.let { pending -> updateAppWidgetState(context, id) { pending.write(it) } }
-        }
         // 첫 화면은 바로 계산해서 그린다.
         val firstPrefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         val first = WidgetData.load(context, WidgetConfig.read(firstPrefs))
@@ -111,19 +107,19 @@ class TransitWidget : GlanceAppWidget() {
                 WidgetUpdater.scheduleTick(context, id, next.nextChange)
             }
             // 새로고침 표시는 데이터를 다시 계산하지 않고 그림만 바꾼다.
-            WidgetContent(context, state, screen = config.screen, page = prefs[WidgetConfig.PAGE] ?: 0, refreshing = prefs[WidgetConfig.REFRESHING] == true)
+            WidgetContent(context, state, page = prefs[WidgetConfig.PAGE] ?: 0, refreshing = prefs[WidgetConfig.REFRESHING] == true)
         }
     }
 }
 
 /** 위젯 그리기. 기본 위젯과 경로 위젯이 함께 쓴다 (글자 맞춤·점 넘기기·색이 똑같이 적용된다). */
 @Composable
-internal fun WidgetContent(context: Context, state: WidgetState, screen: Int, page: Int, refreshing: Boolean) {
+internal fun WidgetContent(context: Context, state: WidgetState, page: Int, refreshing: Boolean) {
     val size = LocalSize.current
     val c = colorsFor(state)
     val fs = context.resources.configuration.fontScale
     val m = remember(context) { TextMeasure(context) }
-    val plan = WidgetLayout.plan(size.width.value, size.height.value, state.rows.size, state.maxItems, fs, screen, page)
+    val plan = WidgetLayout.plan(size.width.value, size.height.value, state.rows.size, state.maxItems, fs, page)
     val strip = plan.kind == WidgetLayout.Kind.STRIP
     // 바탕을 '위젯 배경'(android:id/background)으로 알린다. 삼성 One UI 홈은 배경을 안 그린 위젯에 자기 반투명 배경을
     // 깔아서, '배경 없음'이 '반투명'처럼 보였다. 배경 없음이면 완전히 투명한 색을 위젯 배경으로 직접 준다.
@@ -135,7 +131,9 @@ internal fun WidgetContent(context: Context, state: WidgetState, screen: Int, pa
             .clickable(if (plan.pages > 1) actionRunCallback<PageAction>() else actionStartActivity(tabIntent(context, state.openTab))),
         verticalAlignment = if (strip) Alignment.CenterVertically else Alignment.Top,
     ) {
-        if (plan.header) Header(state, c, size.width.value - 28f, m, refreshing, tabIntent(context, state.openTab))
+        // 이 화면에 올 것만 (한 화면 최대 개수 × 넘긴 화면). 스크롤·넘기기 버튼·2열 없이 세로로 한 줄씩.
+        val rows = state.rows.drop(plan.start).take(plan.count)
+        if (plan.header) Header(state, WidgetHeader.forPage(state, rows), c, size.width.value - 28f, m, refreshing, tabIntent(context, state.openTab))
         if (state.rows.isEmpty()) {
             Spacer(GlanceModifier.height(6.dp))
             Text(
@@ -143,13 +141,6 @@ internal fun WidgetContent(context: Context, state: WidgetState, screen: Int, pa
                 style = TextStyle(color = c.sub, fontSize = 13.sp),
                 maxLines = if (strip) 1 else 3,
             )
-            return@Column
-        }
-        // 이 화면에 올 것만 (한 화면 최대 개수 × 몇 번째 화면). 스크롤·넘기기 버튼·2열 없이 세로로 한 줄씩.
-        val rows = state.rows.drop(plan.start).take(plan.count)
-        if (rows.isEmpty()) {
-            Spacer(GlanceModifier.height(6.dp))
-            Text("이 화면에 보여 줄 즐겨찾기가 없어요. 위젯을 길게 눌러 '몇 번째 화면'을 바꿔 보세요.", style = TextStyle(color = c.sub, fontSize = 13.sp), maxLines = 3)
             return@Column
         }
         // 점 줄이 있으면 내용은 남는 높이만, 점 줄은 맨 아래
@@ -187,7 +178,7 @@ private fun PageDots(plan: WidgetLayout.Plan, c: WColors, heightDp: Float) {
 }
 
 @Composable
-private fun Header(state: WidgetState, c: WColors, width: Float, m: TextMeasure, refreshing: Boolean, open: Intent) {
+private fun Header(state: WidgetState, header: String, c: WColors, width: Float, m: TextMeasure, refreshing: Boolean, open: Intent) {
     val time = when {
         refreshing -> "갱신 중…"
         state.showTime -> "↻ ${state.updatedAt}"
@@ -200,7 +191,7 @@ private fun Header(state: WidgetState, c: WColors, width: Float, m: TextMeasure,
         val openApp = GlanceModifier.defaultWeight().padding(vertical = 8.dp).clickable(actionStartActivity(open))
         if (state.showTitle) {
             Text(
-                m.fit(state.header, width - buttonW - 4f, 13f),
+                m.fit(header, width - buttonW - 4f, 13f),
                 style = TextStyle(color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1,
                 modifier = openApp,
