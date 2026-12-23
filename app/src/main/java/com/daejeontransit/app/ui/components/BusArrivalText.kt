@@ -52,10 +52,10 @@ fun busArrivalText(
         val eta = BusNetworkMath.waitingDeparture(route, dayKey, nowMinute, learned)?.let { dep ->
             BusEtaMath.pick(offsets, a.destination)?.takeIf { BusEtaMath.worthShowing(it) }?.let { BusEtaMath.arriveMinute(dep, it) }
         }
-        val etaText = eta?.let { "여기 약 ${BusNetworkMath.minuteToClock(it)}" }
+        val etaText = eta?.let { "이 정류장 ${BusNetworkMath.minuteToClock(it)}쯤 도착" }
         val spoken = (if (big.endsWith("출발")) "차고지 대기, ${big.removeSuffix(" 출발")} 출발 예정" else note) +
             (eta?.let { ", 이 정류장에는 약 ${BusNetworkMath.minuteToClock(it)} 도착 예정" } ?: "")
-        // 작은 글은 짧게: 도착 예상이 있으면 "여기 약 18:47 · 차고지 대기", 없으면 출발 시각의 근거까지
+        // 작은 글은 짧게: 도착 예상이 있으면 "이 정류장 18:47쯤 도착 · 차고지 대기", 없으면 출발 시각의 근거까지
         val small = if (etaText != null) "$etaText · 차고지 대기" else note
         return BusArrivalText(big, small, urgent = false, spoken = spoken)
     }

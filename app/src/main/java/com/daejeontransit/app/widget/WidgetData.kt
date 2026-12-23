@@ -34,6 +34,8 @@ data class WidgetRow(
     val next: String? = null,
     /** 경로 위젯: 이 줄을 누르면 앱 길찾기에서 이 경로를 연다 */
     val link: com.daejeontransit.app.data.directions.RouteLink? = null,
+    /** 버스 정류장 줄이면 정류장 이름 (한 화면이 모두 같은 정류장이면 머리글에 쓴다) */
+    val place: String? = null,
 )
 
 data class WidgetState(
@@ -54,7 +56,19 @@ data class WidgetState(
     val openTab: String = "favorites",
     /** 보일 줄이 없을 때 문구 (없으면 즐겨찾기 안내) */
     val emptyText: String? = null,
+    /** 머리글을 사용자가 정하지 않아 '즐겨찾기'인지. 이때 한 화면이 정류장 하나뿐이면 그 정류장 이름을 쓴다. */
+    val autoHeader: Boolean = false,
 )
+
+/** 위젯 머리글 (순수 계산, 단위 테스트 있음) */
+object WidgetHeader {
+    /** 이 화면 줄([rows])이 모두 같은 버스 정류장이면 그 정류장 이름, 아니면 [WidgetState.header] */
+    fun forPage(state: WidgetState, rows: List<WidgetRow>): String {
+        if (!state.autoHeader || rows.isEmpty()) return state.header
+        val place = rows.first().place?.takeIf { it.isNotBlank() } ?: return state.header
+        return if (rows.all { it.place == place }) place else state.header
+    }
+}
 
 /**
  * 정류장 즐겨찾기를 버스마다 나눈다 (순수 계산, 단위 테스트 있음).
@@ -141,6 +155,7 @@ object WidgetData {
             rows = rows,
             noFavorites = all.isEmpty(),
             nextChange = nextChange,
+            autoHeader = config.title.isBlank() && config.source != WidgetSource.GROUP,
         )
     }
 
@@ -227,7 +242,7 @@ object WidgetData {
             subtitle = note ?: if (routeLabel != null) stopLabel else "버스",
             big = waiting?.removeSuffix(" 출발") ?: remain?.let { if (it <= 0) "곧" else "${it}분" } ?: "-",
             small = when {
-                waiting != null -> waitingEta?.let { "여기 약 ${BusNetworkMath.minuteToClock(it)}" } ?: "차고지 대기"
+                waiting != null -> waitingEta?.let { "${BusNetworkMath.minuteToClock(it)}쯤 도착" } ?: "차고지 대기"
                 data == null -> "눌러서 새로고침"
                 a == null -> "도착 예정 없음"
                 else -> a.stopsAway?.let { "${it}정거장 전" } ?: "도착 예정"
@@ -235,6 +250,7 @@ object WidgetData {
             urgent = waiting == null && remain != null && remain <= 2,
             stopId = fav.placeKey,
             next = second,
+            place = stopLabel,
         )
         return row to counting
     }

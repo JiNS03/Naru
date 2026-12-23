@@ -84,7 +84,7 @@ private const val DEFAULT_H = 221f
 /**
  * 위젯 설정 화면.
  * - 맨 위에 **지금 위젯 크기 그대로, 실제 정보로** 그린 미리보기 (설정을 바꾸면 바로 바뀐다)
- * - 아래는 세 묶음: ① 보여 줄 즐겨찾기 ② 한 화면 개수·화면 나누기(위젯 스택) ③ 모양 (접었다 펼 수 있음)
+ * - 아래는 세 묶음: ① 보여 줄 즐겨찾기 ② 한 화면 개수 ③ 모양 (접었다 펼 수 있음)
  * - 맨 아래 '위젯에 적용'
  */
 @Composable
@@ -94,7 +94,6 @@ internal fun WidgetConfigScreen(
     initialGroups: List<FavGroup>,
     size: Pair<Float, Float>?,
     onDone: (WidgetConfig) -> Unit,
-    onAddNext: (current: WidgetConfig, next: WidgetConfig) -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.transitApp
@@ -112,7 +111,6 @@ internal fun WidgetConfigScreen(
     var textTone by remember { mutableStateOf(initial.textTone) }
     var maxItems by remember { mutableStateOf(initial.maxItems) }
     var theme by remember { mutableStateOf(initial.theme) }
-    var screen by remember { mutableStateOf(initial.screen) }
     var expandStops by remember { mutableStateOf(initial.expandStops) }
     var lookOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -122,7 +120,7 @@ internal fun WidgetConfigScreen(
         if (source == WidgetSource.GROUP && groupId == null) groupId = groups.firstOrNull()?.id
     }
 
-    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, showTitle, bgOpacity, textTone, maxItems, theme, screen, expandStops)
+    val config = WidgetConfig(source, groupId, picked, kind, title, showTime, showTitle, bgOpacity, textTone, maxItems, theme, expandStops)
     val selected = config.select(favorites)
     val (w, h) = size ?: (DEFAULT_W to DEFAULT_H)
     // 미리보기는 실제 위젯과 같은 계산으로 (버스는 최근에 받은 정보, 0.3초 기다렸다가)
@@ -134,19 +132,16 @@ internal fun WidgetConfigScreen(
     // 정류장을 버스마다 펼치면 줄 수가 즐겨찾기 수보다 많다
     val itemCount = previewState?.rows?.size ?: selected.size
     // 위젯과 같은 계산: 자리가 모자라면 한 화면 개수를 줄이고 그만큼 화면을 나눈다
-    val layoutPlan = WidgetLayout.plan(w, h, itemCount, maxItems, fontScale, screen)
-    val perScreen = maxOf(layoutPlan.count, if (layoutPlan.pages > 1) layoutPlan.wanted else 0).coerceAtLeast(1)
+    val layoutPlan = WidgetLayout.plan(w, h, itemCount, maxItems, fontScale)
+    val perScreen = layoutPlan.count.coerceAtLeast(1)
     val screens = layoutPlan.pages
     val shownHere = selected.drop(layoutPlan.start).take(layoutPlan.count)
-    var stackOpen by remember { mutableStateOf(initial.screen > 1) }
     val maxFit = WidgetLayout.maxFit(w, h, fontScale)
     val canSave = when (source) {
         WidgetSource.GROUP -> groupId != null
         WidgetSource.PICK -> picked.isNotEmpty()
         WidgetSource.ORDER -> true
     }
-    // 화면 수가 줄면 몇 번째 화면도 맞춘다
-    LaunchedEffect(screens) { if (screen > screens) screen = screens.coerceAtLeast(1) }
 
 
     Column(Modifier.fillMaxSize().background(TransitColors.Background).statusBarsPadding().navigationBarsPadding()) {
@@ -157,7 +152,7 @@ internal fun WidgetConfigScreen(
             WidgetLivePreview(previewState, config, w, h, fallback = shownHere)
             Text(
                 (if (size != null) "지금 위젯 크기 그대로예요" else "위젯 크기를 몰라 3×2 크기로 보여 줘요") +
-                    if (screens > 1) " · ${screen}/${screens}화면" else "",
+                    if (screens > 1) " · 눌러서 넘기는 ${screens}화면 중 첫 화면" else "",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 6.dp),
             )
@@ -208,45 +203,13 @@ internal fun WidgetConfigScreen(
             // ---- ② 한 화면 개수 · 화면 나누기 ----
             item {
                 Section("한 화면에 몇 개") {
-                    ChipRow((0..6).map { it to if (it == 0) "자동" else "${it}개" }, maxItems) { maxItems = it; screen = 1 }
+                    ChipRow((0..6).map { it to if (it == 0) "자동" else "${it}개" }, maxItems) { maxItems = it }
                     Hint("이 크기에는 ${WidgetLayout.capacity(w, h)}개가 넉넉하고, 한 줄로 줄이면 ${maxFit}개까지 들어가요. 자동이면 크기에 맞춰요.")
                     if (maxItems > maxFit) Hint("이 크기에는 ${maxFit}개까지만 들어가요. 위젯을 크게 하거나 개수를 줄여 주세요.", warn = true)
-                    if (screens > 1 || screen > 1) {
+                    if (screens > 1) {
                         Spacer(Modifier.height(4.dp))
                         Text("보일 줄 ${itemCount}개 → 한 화면 ${perScreen}개씩 ${screens}화면", style = MaterialTheme.typography.titleSmall)
-                        Hint("위젯을 누르면 다음 화면으로 넘어가요(아래 점 ● ○ 이 몇 번째인지 알려 줘요). 앱은 제목 줄을 누르면 열려요. 모든 휴대폰에서 돼요.")
-                        // 선택: 삼성 One UI 의 위젯 스택으로 옆으로 밀어 보기 (지원하는 휴대폰만)
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { stackOpen = !stackOpen },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("삼성 위젯 스택으로 옆으로 밀어 보기 (선택)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            Icon(
-                                if (stackOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                                contentDescription = if (stackOpen) "위젯 스택 설명 접기" else "위젯 스택 설명 펼치기",
-                            )
-                        }
-                        AnimatedVisibility(stackOpen) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Hint("화면마다 위젯을 하나씩 겹쳐 두는 방법이에요. 최신 One UI 휴대폰에서만 돼요. 이 위젯이 처음 보여 줄 화면:")
-                                ChoiceRow((1..maxOf(screens, screen).coerceAtMost(WidgetConfig.MAX_SCREENS)).map { it to "${it}화면" }, screen) { screen = it }
-                                if (screen < screens && screen < WidgetConfig.MAX_SCREENS) {
-                                    OutlinedButton(
-                                        onClick = { onAddNext(config, config.copy(screen = screen + 1)) },
-                                        enabled = canSave,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                    ) { Text("적용하고 ${screen + 1}화면 위젯 준비") }
-                                    Steps(
-                                        listOf(
-                                            "위 버튼을 눌러요",
-                                            "홈 화면에서 이 위젯을 길게 눌러 '위젯 스택 만들기'",
-                                            "'나루'를 골라 추가하면 ${screen + 1}화면 설정이 채워져 열려요",
-                                            "'위젯에 적용'을 누르면 끝 (5분 안에)",
-                                        ),
-                                    )
-                                }
-                            }
-                        }
+                        Hint("위젯을 누르면 다음 화면으로 넘어가요. 아래 점(● ○)이 몇 번째 화면인지 알려 줘요. 앱은 제목 줄을 누르면 열려요.")
                     }
                 }
             }
@@ -284,6 +247,7 @@ internal fun WidgetConfigScreen(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
+                                if (title.isBlank() && source != WidgetSource.GROUP) Hint("비워 두면 한 화면이 정류장 하나뿐일 때 그 정류장 이름이 나와요.")
                             }
                             SwitchRow("갱신 시각 보이기", "오른쪽 위 ↻ 옆 시각", showTime) { showTime = it }
                             SubLabel("위젯 색")
@@ -330,9 +294,9 @@ internal fun WidgetLivePreview(state: WidgetState?, config: WidgetConfig, w: Flo
     val textPalette = if (WidgetColorRule.lightText(config.theme, config.textTone, night)) DarkTransitPalette else LightTransitPalette
     val fontScale = LocalDensity.current.fontScale
     val rows = state?.rows ?: fallback.map { WidgetRow(it.title, "", "–", "", urgent = false) }
-    val plan = WidgetLayout.plan(w, h, rows.size, config.maxItems, fontScale, config.screen)
+    val plan = WidgetLayout.plan(w, h, rows.size, config.maxItems, fontScale)
     val shown = rows.drop(plan.start).take(plan.count)
-    val header = state?.header ?: config.header(emptyList())
+    val header = state?.let { WidgetHeader.forPage(it, shown) } ?: config.header(emptyList())
 
     BoxWithConstraints(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
@@ -543,21 +507,6 @@ internal fun SubLabel(text: String) {
 @Composable
 internal fun Hint(text: String, warn: Boolean = false) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = if (warn) TransitColors.UrgentInk else TransitColors.SubInk)
-}
-
-/** 번호 붙은 짧은 순서 안내 */
-@Composable
-private fun Steps(steps: List<String>) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        steps.forEachIndexed { i, t ->
-            Row(verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(20.dp).clip(CircleShape).background(TransitColors.PrimarySoft), contentAlignment = Alignment.Center) {
-                    Text("${i + 1}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TransitColors.Primary)
-                }
-                Text(t, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp, top = 1.dp))
-            }
-        }
-    }
 }
 
 @Composable

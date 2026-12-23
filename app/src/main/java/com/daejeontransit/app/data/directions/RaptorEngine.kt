@@ -177,6 +177,24 @@ data class Itinerary(
     val durationSec: Int get() = arriveSec - departSec
 }
 
+/**
+ * 경로 추천 순서 (순수 계산, 단위 테스트 있음).
+ * 걸리는 시간(기다림 포함)에 환승 한 번마다 [TRANSFER_PENALTY_SEC], 걷는 시간의 [WALK_EXTRA] 배를 더한 '체감 시간'이 짧은 순.
+ * 같으면 일찍 도착하는 것, 그다음 환승이 적은 것.
+ * 예: 25분·환승 2번(체감 35분)보다 28분·환승 없음(체감 28분)을 먼저 보여 준다.
+ */
+object TripRanking {
+    /** 환승 한 번을 이만큼 더 걸리는 것으로 친다 (갈아타는 수고·놓칠 위험) */
+    const val TRANSFER_PENALTY_SEC = 5 * 60
+    /** 걷기는 탈것보다 힘들어서 걷는 시간의 절반을 더 친다 */
+    const val WALK_EXTRA = 0.5
+
+    fun cost(it: Itinerary): Int = it.durationSec + it.transfers * TRANSFER_PENALTY_SEC + (it.walkSec * WALK_EXTRA).toInt()
+
+    fun sort(list: List<Itinerary>): List<Itinerary> =
+        list.sortedWith(compareBy<Itinerary> { cost(it) }.thenBy { it.arriveSec }.thenBy { it.transfers })
+}
+
 /** 출발지·도착지 (좌표) */
 data class Place(val lat: Double, val lng: Double, val name: String, val node: Int? = null)
 
@@ -216,14 +234,12 @@ object RaptorEngine {
      * 환승 횟수마다 가장 빠른 경로를 구하고, 환승이 더 많은데 더 늦게 도착하는 것은 뺀다(파레토).
      * 걷기만으로 갈 만하면 그것도 넣는다. 도착이 빠른 순.
      */
-    /** 다른 경로로 볼 도착 여유: 가장 빠른 경로보다 이만큼 늦게 도착하는 경로까지 보여 준다 */
-    const val ALTERNATIVE_SLACK_SEC = 5 * 60
-
     /**
-     * 가장 빠른 경로와 함께, 그보다 [slackSec] 안에 도착하는 다른 경로도 찾는다.
+     * 가장 빠른 경로와 함께 다른 탈것 조합의 경로도 찾아 [TripRanking] 추천 순으로 돌려준다.
      * 기본 탐색은 환승 횟수마다 가장 빠른 것 하나만 남겨서 결과가 한두 개뿐이었다.
-     * 찾은 경로가 탄 계통을 하나씩 빼고 다시 탐색해, 다른 탈것 조합으로 비슷하게 도착하는 경로를 모은다.
-     * 기본 탐색 결과(환승이 적은 대신 늦는 경로 포함)는 그대로 남긴다. 탈것 조합이 같으면 하나만.
+     * 찾은 경로가 탄 계통을 하나씩 빼고 다시 탐색해 다른 조합을 모은다. 탈것 조합이 같으면 하나만.
+     * 예전에는 가장 빠른 경로 + 5분 안에 도착하는 것만 남겼는데, 이제 시간으로 자르지 않고 [maxResults] 개까지 모은다
+     * ([slackSec] 를 주면 그 안만).
      */
     fun planWithAlternatives(
         net: TransitNetwork,
@@ -231,36 +247,37 @@ object RaptorEngine {
         destination: Place,
         departSec: Int,
         mode: TravelMode = TravelMode.ALL,
-        slackSec: Int = ALTERNATIVE_SLACK_SEC,
-        maxResults: Int = 8,
-        maxRuns: Int = 10,
+        slackSec: Int? = null,
+        maxResults: Int = 10,
+        maxRuns: Int = 14,
         /** 최대 환승 횟수 (0 ~ [MAX_TRANSFERS]) */
         maxTransfers: Int = MAX_TRANSFERS,
     ): List<Itinerary> {
         val base = plan(net, origin, destination, departSec, mode = mode, maxTransfers = maxTransfers)
         if (base.isEmpty()) return base
         fun combo(it: Itinerary) = it.legs.filterIsInstance<Leg.Ride>().map { r -> r.pattern }
-        val limit = base.minOf { it.arriveSec } + slackSec
+        val limit = if (slackSec == null) Int.MAX_VALUE else base.minOf { it.arriveSec } + slackSec
         val found = LinkedHashMap<List<Int>, Itinerary>()
         base.forEach { found.putIfAbsent(combo(it), it) }
-        val queue = ArrayDeque(base.filter { it.arriveSec <= limit })
+        // (경로, 그 경로를 찾을 때 뺀 계통들). 다음에는 뺀 것에 이 경로의 계통을 하나 더 빼서 또 다른 조합을 찾는다.
+        val queue = ArrayDeque(base.filter { it.arriveSec <= limit }.map { it to emptySet<Int>() })
         val tried = HashSet<Set<Int>>()
         var runs = 0
         while (queue.isNotEmpty() && runs < maxRuns && found.size < maxResults) {
-            val seed = queue.removeFirst()
+            val (seed, before) = queue.removeFirst()
             for (p in combo(seed).distinct()) {
                 if (runs >= maxRuns || found.size >= maxResults) break
-                val excluded = setOf(p)
+                val excluded = before + p
                 if (!tried.add(excluded)) continue
                 runs++
                 plan(net, origin, destination, departSec, mode = mode, excluded = excluded, maxTransfers = maxTransfers)
                     .filter { it.arriveSec <= limit }
                     .forEach { alt ->
-                        if (found.size < maxResults && found.putIfAbsent(combo(alt), alt) == null) queue.addLast(alt)
+                        if (found.size < maxResults && found.putIfAbsent(combo(alt), alt) == null) queue.addLast(alt to excluded)
                     }
             }
         }
-        return found.values.sortedWith(compareBy<Itinerary> { it.arriveSec }.thenBy { it.transfers })
+        return TripRanking.sort(found.values.toList())
     }
 
     fun plan(

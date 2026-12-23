@@ -1,6 +1,9 @@
 package com.daejeontransit.app
 
 import com.daejeontransit.app.widget.WidgetConfig
+import com.daejeontransit.app.widget.WidgetHeader
+import com.daejeontransit.app.widget.WidgetRow
+import com.daejeontransit.app.widget.WidgetState
 import com.daejeontransit.app.widget.WidgetKind
 import com.daejeontransit.app.widget.WidgetLayout
 import com.daejeontransit.app.widget.WidgetLayout.Kind
@@ -43,20 +46,20 @@ class WidgetLayoutTest {
         }
     }
 
-    @Test fun `한 화면 최대 개수와 몇 번째 화면`() {
+    @Test fun `한 화면 최대 개수씩 나눠 넘긴다`() {
         // 7개를 한 화면 3개씩: 1화면 0~2, 2화면 3~5, 3화면 6
-        val first = WidgetLayout.plan(252f, 330f, items = 7, maxItems = 3, screen = 1)
+        val first = WidgetLayout.plan(252f, 330f, items = 7, maxItems = 3, page = 0)
         assertEquals(0, first.start)
         assertEquals(3, first.count)
-        val second = WidgetLayout.plan(252f, 330f, items = 7, maxItems = 3, screen = 2)
+        val second = WidgetLayout.plan(252f, 330f, items = 7, maxItems = 3, page = 1)
         assertEquals(3, second.start)
         assertEquals(3, second.count)
-        val third = WidgetLayout.plan(252f, 330f, items = 7, maxItems = 3, screen = 3)
+        val third = WidgetLayout.plan(252f, 330f, items = 7, maxItems = 3, page = 2)
         assertEquals(6, third.start)
         assertEquals(1, third.count)
         assertEquals(3, WidgetLayout.screens(7, 3))
-        // 화면이 하나뿐이면 몇 번째 화면이든 그 화면
-        assertEquals(2, WidgetLayout.plan(252f, 330f, items = 2, maxItems = 3, screen = 2).count)
+        // 화면이 하나뿐이면 몇 번 넘겨도 그 화면
+        assertEquals(2, WidgetLayout.plan(252f, 330f, items = 2, maxItems = 3, page = 5).count)
     }
 
     @Test fun `고른 개수가 두 줄로 안 들어가면 한 줄 목록으로 모두`() {
@@ -87,8 +90,6 @@ class WidgetLayoutTest {
         assertEquals(3, WidgetLayout.plan(252f, 221f, items = 7, maxItems = 3, page = 1).start)
         assertEquals(6, WidgetLayout.plan(252f, 221f, items = 7, maxItems = 3, page = 2).start)
         assertEquals(0, WidgetLayout.plan(252f, 221f, items = 7, maxItems = 3, page = 3).start)
-        // 위젯 스택용 '몇 번째 화면'에서 시작해 넘긴다
-        assertEquals(6, WidgetLayout.plan(252f, 221f, items = 7, maxItems = 3, screen = 2, page = 1).start)
         // 다 들어가면 점 없음
         assertFalse(WidgetLayout.plan(252f, 221f, items = 3, maxItems = 3).dots)
     }
@@ -124,18 +125,20 @@ class WidgetLayoutTest {
                     }
                 }
             }
-            // 점으로 넘길 수 있으면 고른 것이 모두 어느 화면엔가 나온다 (점이 없는 낮은 띠는 '몇 번째 화면'/위젯 스택으로)
-            if (first.dots || first.pages == 1) assertEquals("w=$w h=$h fs=$fs n=$n max=$max", (0 until n).toSet(), seen)
+            // 눌러서 넘기면 고른 것이 모두 어느 화면엔가 나온다 (점이 없는 낮은 띠도)
+            assertEquals("w=$w h=$h fs=$fs n=$n max=$max", (0 until n).toSet(), seen)
         }
     }
 
-    @Test fun `다음 화면 위젯에 넘길 설정을 글로 바꿨다 되돌린다`() {
-        val c = WidgetConfig(
-            source = WidgetSource.PICK, picked = listOf(3, 1, 7), kind = WidgetKind.BUS, title = "집|학교",
-            showTime = false, showTitle = false, bgOpacity = 0, textTone = WidgetTextTone.LIGHT, maxItems = 3,
-            theme = WidgetTheme.LIGHT, screen = 2,
-        )
-        assertEquals(c.copy(title = "집 학교"), WidgetConfig.decode(c.encode()))
-        assertNull(WidgetConfig.decode("깨진|값"))
+    @Test fun `한 화면이 모두 같은 정류장이면 머리글은 정류장 이름`() {
+        fun row(place: String?) = WidgetRow("706", "월평역", "3분", "", urgent = false, place = place)
+        val st = WidgetState(header = "즐겨찾기", updatedAt = "12:00", showTime = true, rows = emptyList(), noFavorites = false, nextChange = null, autoHeader = true)
+        assertEquals("월평역", WidgetHeader.forPage(st, listOf(row("월평역"), row("월평역"))))
+        // 다른 정류장이나 지하철이 섞이면 그대로
+        assertEquals("즐겨찾기", WidgetHeader.forPage(st, listOf(row("월평역"), row("갈마역"))))
+        assertEquals("즐겨찾기", WidgetHeader.forPage(st, listOf(row("월평역"), row(null))))
+        // 이름을 직접 정했으면 그 이름
+        assertEquals("즐겨찾기", WidgetHeader.forPage(st.copy(autoHeader = false), listOf(row("월평역"))))
+        assertEquals("즐겨찾기", WidgetHeader.forPage(st, emptyList()))
     }
 }

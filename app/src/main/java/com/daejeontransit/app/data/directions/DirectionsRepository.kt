@@ -158,7 +158,7 @@ class DirectionsRepository(
         val serviceDate = TimetableEngine.serviceDate(now)
         val departSec = TimetableEngine.minuteOfServiceDay(now) * 60 + now.second
         val (live, shapes) = withContext(Dispatchers.Default) {
-            // 가장 빠른 경로 + 5분 안에 도착하는 다른 경로들
+            // 가장 빠른 경로와 다른 탈것 조합들 (추천 순, 시간으로 자르지 않음)
             RaptorEngine.planWithAlternatives(net, origin, to, departSec, mode = mode, maxTransfers = maxTransfers) to
                 RaptorEngine.plan(net, origin, to, departSec, anytime = true, mode = mode, maxTransfers = maxTransfers)
         }
@@ -168,6 +168,30 @@ class DirectionsRepository(
         val start = serviceDate.atStartOfDay()
         return live.map { PlannedTrip(it, net, start, runningNow = true, statuses = ServiceStatus.of(net, it)) } +
             extra.map { PlannedTrip(it, net, start, runningNow = false, statuses = ServiceStatus.of(net, it)) }
+    }
+
+    /**
+     * 정해 둔 버스 노선([routeIds], 타는 순서)으로만 가는 경로 (경로 위젯에 고정한 경로).
+     * 그 노선들만 타도록 다른 계통을 모두 빼고 찾는다. 지금 탈 수 없으면 운행 시간을 무시한 모양(runningNow = false).
+     * 같은 순서로 타는 경로가 없으면 그 노선들 중 일부만 타는 경로라도. 그것도 없으면 null.
+     */
+    suspend fun planVia(origin: Place, to: Place, now: LocalDateTime, routeIds: List<String>): PlannedTrip? {
+        if (routeIds.isEmpty()) return null
+        val net = network(now) ?: return null
+        val allowed = routeIds.toSet()
+        val excluded = net.patterns.indices.filterTo(HashSet()) { i -> (net.patterns[i] as? Pattern.Bus)?.routeId !in allowed }
+        if (excluded.size == net.patterns.size) return null
+        val departSec = TimetableEngine.minuteOfServiceDay(now) * 60 + now.second
+        val transfers = (routeIds.size - 1).coerceIn(0, RaptorEngine.MAX_TRANSFERS)
+        fun ids(it: Itinerary) = it.legs.filterIsInstance<Leg.Ride>().map { r -> (net.patterns[r.pattern] as? Pattern.Bus)?.routeId }
+        fun best(list: List<Itinerary>) = list.firstOrNull { ids(it) == routeIds } ?: list.firstOrNull { ids(it).isNotEmpty() }
+        val start = TimetableEngine.serviceDate(now).atStartOfDay()
+        return withContext(Dispatchers.Default) {
+            val live = RaptorEngine.plan(net, origin, to, departSec, maxResults = 8, mode = TravelMode.BUS, excluded = excluded, maxTransfers = transfers)
+            best(live)?.let { return@withContext PlannedTrip(it, net, start, runningNow = true, statuses = ServiceStatus.of(net, it)) }
+            val shape = RaptorEngine.plan(net, origin, to, departSec, maxResults = 8, anytime = true, mode = TravelMode.BUS, excluded = excluded, maxTransfers = transfers)
+            best(shape)?.let { PlannedTrip(it, net, start, runningNow = false, statuses = ServiceStatus.of(net, it)) }
+        }
     }
 
     /** 지도에 그릴 선. 버스는 실제 주행 경로, 경로가 없으면 정류장을 직선으로 잇는다. */

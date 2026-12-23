@@ -151,11 +151,7 @@ class WidgetConfigActivity : ComponentActivity() {
             val app = transitApp
             val glanceId = runCatching { GlanceAppWidgetManager(this@WidgetConfigActivity).getGlanceIdBy(widgetId) }.getOrNull()
             val prefs = glanceId?.let { runCatching { getAppWidgetState(this@WidgetConfigActivity, PreferencesGlanceStateDefinition, it) }.getOrNull() }
-            // 새 위젯이면 '다음 화면 위젯 추가'로 넘겨 둔 설정부터 (없으면 기본값)
-            val initial = when {
-                prefs != null && WidgetConfig.isConfigured(prefs) -> WidgetConfig.read(prefs)
-                else -> WidgetPending.take(this@WidgetConfigActivity) ?: prefs?.let { WidgetConfig.read(it) } ?: WidgetConfig()
-            }
+            val initial = prefs?.let { WidgetConfig.read(it) } ?: WidgetConfig()
             val favorites = app.favorites.all()
             val groups = app.favorites.allGroups()
             val theme = app.settings.themeMode.first()
@@ -177,7 +173,6 @@ class WidgetConfigActivity : ComponentActivity() {
                     WidgetConfigScreen(
                         initial, favorites, groups, widgetSize(widgetId),
                         onDone = { save(widgetId, it) },
-                        onAddNext = { cur, next -> addNextScreen(widgetId, cur, next) },
                     )
                 }
             }
@@ -207,22 +202,6 @@ class WidgetConfigActivity : ComponentActivity() {
         val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
         if (w <= 0 || h <= 0) null else w.toFloat() to h.toFloat()
     }.getOrNull()
-
-    /**
-     * 이 위젯을 [current] 로 저장하고, 다음 화면([next]) 설정을 잠깐(5분) 맡겨 둔다.
-     * 사용자가 이 위젯을 길게 눌러 '위젯 스택 만들기' → 나루를 고르면 같은 크기의 새 위젯이 겹쳐지고, 새 위젯 설정 화면이
-     * 맡겨 둔 설정으로 채워져 열린다 (적용만 누르면 된다). 위젯 목록에서 따로 놓아도 같다.
-     * (예전엔 '홈 화면에 추가' 요청을 썼는데 늘 2x2로 놓여서 크기가 다른 위젯과는 스택이 되지 않았다.)
-     */
-    private fun addNextScreen(widgetId: Int, current: WidgetConfig, next: WidgetConfig) {
-        WidgetPending.put(this, next)
-        android.widget.Toast.makeText(
-            this,
-            "이 위젯을 길게 눌러 '위젯 스택 만들기' → 나루를 고르면 ${next.screen}번째 화면이 들어가요",
-            android.widget.Toast.LENGTH_LONG,
-        ).show()
-        save(widgetId, current)
-    }
 
     private fun save(widgetId: Int, config: WidgetConfig) {
         lifecycleScope.launch {

@@ -2,6 +2,7 @@ package com.daejeontransit.app
 
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import com.daejeontransit.app.data.directions.TravelMode
+import com.daejeontransit.app.widget.RoutePick
 import com.daejeontransit.app.widget.RouteRowText
 import com.daejeontransit.app.widget.RouteWidgetConfig
 import org.junit.Assert.assertEquals
@@ -52,5 +53,22 @@ class RouteWidgetTest {
         assertEquals(null, com.daejeontransit.app.data.directions.RouteLink.of(" ", 36.35, 127.38, "학교", 36.37, 127.36, null))
         // 표시만 이상하면 표시만 버리고 출발·도착은 쓴다 (목록으로 열림)
         assertEquals(null, com.daejeontransit.app.data.directions.RouteLink.of("집", 36.35, 127.38, "학교", 36.37, 127.36, "a<b")!!.signature)
+    }
+
+    @Test fun `고른 경로는 저장했다 읽으면 같고, 형식이 틀리면 버린다`() {
+        val picks = listOf(RoutePick(listOf("30300001", "30300045"), "608 → 911"), RoutePick(listOf("30300002"), "급행1"))
+        val c = RouteWidgetConfig(fromName = "집", fromLat = 36.35, fromLng = 127.38, toName = "학교", toLat = 36.37, toLng = 127.36, picks = picks)
+        val p = mutablePreferencesOf()
+        c.write(p)
+        assertEquals(picks, RouteWidgetConfig.read(p).picks)
+        assertEquals(picks[0], RoutePick.decode(picks[0].encode()))
+        assertEquals(null, RoutePick.decode("|608"))
+        assertEquals(null, RoutePick.decode("303 00001|608"))
+        assertEquals(null, RoutePick.decode("30300001|<b>"))
+        assertEquals(null, RoutePick.decode("1>2>3>4>5|너무 많이 갈아탐"))
+        // 출발·도착이 없으면 고른 경로도 비운다
+        val q = mutablePreferencesOf()
+        c.copy(fromName = "", fromLat = 0.0, fromLng = 0.0).write(q)
+        assertEquals(emptyList<RoutePick>(), RouteWidgetConfig.read(q).picks)
     }
 }

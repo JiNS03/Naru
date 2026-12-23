@@ -4,9 +4,8 @@ package com.daejeontransit.app.widget
  * 위젯 크기(dp)와 보여 줄 즐겨찾기 수로 배치를 정한다 (순수 계산, 단위 테스트 있음).
  * 크기는 런처가 알려 주는 **실제 크기**다 (TransitWidget 은 SizeMode.Exact).
  *
- * 한 위젯 = 한 화면. 위젯 설정의 '한 화면 최대 개수'(N)와 '몇 번째 화면'(k)으로 고른 목록 중
- * k번째 N개를 보인다. N개를 넘는 것은 다음 화면 위젯에 두고, 삼성 홈의 '위젯 스택'으로 겹쳐서 옆으로 밀어 본다
- * (안드로이드 위젯은 위젯 안에서 옆으로 밀기를 지원하지 않는다).
+ * 고른 목록을 한 화면 최대 개수(N)씩 나눈다. N개를 넘으면 위젯을 누를 때마다 다음 N개를 보인다
+ * (안드로이드 위젯은 위젯 안에서 옆으로 밀기를 지원하지 않는다). 아래 점(● ○)이 몇 번째 화면인지 알려 준다.
  *
  * 화면 안 배치 (스크롤·넘기기 버튼·2열 없이 한 줄씩 세로로)
  * | 모양 | 배치 |
@@ -57,7 +56,7 @@ object WidgetLayout {
     const val STRIP_CELL_DP = 90f
     /** 아래 점 줄 높이 (누르는 자리 포함) */
     const val DOTS_DP = 18f
-    /** 띠 위젯은 이 높이 이상일 때만 점을 둔다 (그보다 낮으면 삼성 위젯 스택이나 '몇 번째 화면'으로) */
+    /** 띠 위젯은 이 높이 이상일 때만 점을 둔다 (그보다 낮으면 점 없이 눌러서 넘긴다) */
     const val STRIP_DOTS_MIN_H = 56f
     const val STRIP_DOTS_DP = 10f
 
@@ -97,7 +96,7 @@ object WidgetLayout {
         if (maxItems > 0) maxItems else capacity(widthDp, heightDp)
 
     /**
-     * [items] 고른 즐겨찾기 수, [maxItems] 한 화면 최대 개수(0 이면 자동), [screen] 몇 번째 화면(1부터),
+     * [items] 고른 즐겨찾기 수, [maxItems] 한 화면 최대 개수(0 이면 자동),
      * [fontScale] 휴대폰 글자 크기 배율 (설정 > 글자 크기, 보통 1).
      */
     fun plan(
@@ -106,8 +105,7 @@ object WidgetLayout {
         items: Int,
         maxItems: Int = 0,
         fontScale: Float = 1f,
-        screen: Int = 1,
-        /** 위젯 아래 점(● ○)을 눌러 넘긴 횟수. 마지막 화면 다음은 처음으로 돌아간다. */
+        /** 위젯을 눌러 넘긴 횟수. 마지막 화면 다음은 처음으로 돌아간다. */
         page: Int = 0,
     ): Plan {
         val fs = fontScale.coerceIn(0.8f, 2f)
@@ -118,7 +116,7 @@ object WidgetLayout {
             val per = minOf(per0, stripFit(widthDp))
             val pages = screens(items, per)
             val dots = pages > 1 && heightDp >= STRIP_DOTS_MIN_H
-            val idx = pageIndex(screen, if (dots) page else 0, pages)
+            val idx = pageIndex(page, pages)
             val start = (idx * per).coerceAtMost(items)
             val wanted = minOf(per, items - start).coerceAtLeast(0)
             val n = wanted.coerceAtLeast(1)
@@ -144,7 +142,7 @@ object WidgetLayout {
             per = minOf(per0, compactFit(body))
         }
         val pages = screens(items, per)
-        val idx = pageIndex(screen, page, pages)
+        val idx = pageIndex(page, pages)
         val start = (idx * per).coerceAtMost(items)
         val wanted = minOf(per, items - start).coerceAtLeast(0)
         val cellWidth = widthDp - 28f
@@ -173,11 +171,10 @@ object WidgetLayout {
             showNext = false, cellWidth = cellWidth, start = start, compact = true, wanted = wanted))
     }
 
-    /** 위젯 설정의 '몇 번째 화면'([screen])에서 [page] 번 넘긴 화면 (0부터, 끝 다음은 처음) */
-    fun pageIndex(screen: Int, page: Int, pages: Int): Int {
+    /** 첫 화면에서 [page] 번 넘긴 화면 (0부터, 끝 다음은 처음) */
+    fun pageIndex(page: Int, pages: Int): Int {
         if (pages <= 1) return 0
-        val i = (screen.coerceAtLeast(1) - 1) + page
-        return ((i % pages) + pages) % pages
+        return ((page % pages) + pages) % pages
     }
 
     /** [space] 에 [need](배율 1 기준 높이)가 들어가는 배율 */
