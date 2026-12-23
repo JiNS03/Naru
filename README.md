@@ -192,3 +192,7 @@ cd proxy && npm test                            # 프록시 테스트
 - 보행로·역 위치 © [OpenStreetMap](https://www.openstreetmap.org/copyright) 기여자 (ODbL)
 
 파일별 출처와 이용 조건은 [데이터 출처와 라이선스](docs/DATA_LICENSE.md)에 있어요. OpenStreetMap 에서 만든 길찾기 데이터는 ODbL 1.0 을 따라요.
+
+## 라이선스
+
+코드는 [MIT 라이선스](LICENSE)예요. 앱에 들어 있는 데이터 파일은 코드 라이선스와 따로, 각 출처의 이용 조건을 따라요 ([데이터 출처와 라이선스](docs/DATA_LICENSE.md)).
