@@ -13,6 +13,12 @@
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
 
+<br />
+
+[![APK 내려받기](https://img.shields.io/badge/APK%20%EB%82%B4%EB%A0%A4%EB%B0%9B%EA%B8%B0-%EC%B5%9C%EC%8B%A0%20%EB%B2%84%EC%A0%84-2563EB?style=for-the-badge&logo=android&logoColor=white)](https://github.com/JiNS03/Naru/releases/latest/download/naru.apk)
+<br />
+<sub>안드로이드 8.0 이상 · [모든 버전과 변경 내용](https://github.com/JiNS03/Naru/releases) · [설치 방법](#-설치하기)</sub>
+
 </div>
 
 > **나루** — 배를 타고 내리던 곳. 오늘날의 정류장과 역을 뜻하는 순우리말이에요.
@@ -182,6 +188,15 @@ cd proxy && npm test                            # 프록시 테스트
 | [보안·개인정보](docs/security.md) | 무엇이 어디로 가는지, 남은 위험 |
 | [차량 정보·혼잡도 계획](docs/bus-vehicle-congestion.md) | 저상버스·혼잡도 조사와 계획 |
 | [작업 목록](docs/tasks/README.md) | 진행 중인 작업과 상태 |
+
+## 📲 설치하기
+
+1. 휴대폰에서 [**최신 APK 내려받기**](https://github.com/JiNS03/Naru/releases/latest/download/naru.apk)를 눌러요.
+2. 내려받은 `naru.apk` 를 열어요. 처음이면 "출처를 알 수 없는 앱 설치"를 브라우저(또는 내 파일)에 허용해 달라고 나와요.
+3. 설치가 끝나면 나루를 열어 즐겨찾기를 추가하고, 홈 화면을 길게 눌러 **위젯 → 나루**를 놓아요.
+
+새 버전이 나오면 같은 방법으로 받아 설치하면 즐겨찾기와 위젯 설정이 그대로 이어져요.
+내려받은 파일이 맞는지 확인하려면 [릴리스 페이지](https://github.com/JiNS03/Naru/releases)에 적힌 SHA-256 값과 비교해요.
 
 ## 데이터 출처
 
