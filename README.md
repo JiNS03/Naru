@@ -15,7 +15,7 @@
 
 <br />
 
-[![APK 내려받기](https://img.shields.io/badge/APK%20%EB%82%B4%EB%A0%A4%EB%B0%9B%EA%B8%B0-%EC%B5%9C%EC%8B%A0%20%EB%B2%84%EC%A0%84-2563EB?style=for-the-badge&logo=android&logoColor=white)](https://github.com/JiNS03/Naru/releases/latest/download/naru.apk)
+<a href="https://github.com/JiNS03/Naru/releases/latest/download/naru.apk"><img src="https://img.shields.io/badge/APK%20%EB%82%B4%EB%A0%A4%EB%B0%9B%EA%B8%B0-%EC%B5%9C%EC%8B%A0%20%EB%B2%84%EC%A0%84-2563EB?style=for-the-badge&logo=android&logoColor=white" height="52" alt="APK 내려받기 (최신 버전)" /></a>
 <br />
 <sub>안드로이드 8.0 이상 · [모든 버전과 변경 내용](https://github.com/JiNS03/Naru/releases) · [설치 방법](#-설치하기)</sub>
 
