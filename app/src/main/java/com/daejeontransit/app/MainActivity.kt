@@ -1,9 +1,11 @@
 package com.daejeontransit.app
 
 import com.daejeontransit.app.ui.screens.OnboardingScreen
+import com.daejeontransit.app.ui.screens.WidgetGuideScreen
 import com.daejeontransit.app.widget.WidgetConfigActivity
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.ExitTransition
 import kotlinx.coroutines.launch
 import com.daejeontransit.app.ui.components.TabItem
@@ -96,8 +98,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         pendingDeepLink = intent
         setContent {
-            val mode by transitApp.settings.themeMode.collectAsState(initial = ThemeMode.SYSTEM)
-            val dark = when (mode) {
+            // 읽기 전에는 그리지 않는다 (아주 짧음). 다른 테마로 한 번 번쩍이지 않게.
+            val mode by transitApp.settings.themeMode.collectAsState(initial = null)
+            val dark = when (mode ?: return@setContent) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
@@ -239,11 +242,15 @@ private fun AppContent(startRoute: String, deepLink: Intent?, resetTick: Int, on
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route?.substringBefore("?")?.substringBefore("/")
 
+    // 위젯 사용법은 화면 전체를 쓴다 (하단 탭 없이, 여백은 그 화면이 직접)
+    val fullScreen = currentRoute == WIDGET_GUIDE
+    val openGuide: () -> Unit = { nav.navigate(WIDGET_GUIDE) { launchSingleTop = true } }
+
     CompositionLocalProvider(LocalRequestNotifications provides requestNotifications) {
         Scaffold(
             containerColor = TransitColors.Background,
             bottomBar = {
-                ReorderableTabBar(
+                if (!fullScreen) ReorderableTabBar(
                     tabs = tabOrder.mapNotNull { tabsByRoute[it] },
                     selectedRoute = currentRoute,
                     onSelect = { nav.openTab(it) },
@@ -254,7 +261,7 @@ private fun AppContent(startRoute: String, deepLink: Intent?, resetTick: Int, on
             NavHost(
                 nav,
                 startDestination = startRoute,
-                modifier = Modifier.padding(padding),
+                modifier = if (fullScreen) Modifier else Modifier.padding(padding),
                 // 기본 효과(0.7초 겹쳐 사라지기)는 탭을 옮길 때 이전 화면이 잔상처럼 남았다.
                 // 새 화면만 짧게 나타나고 이전 화면은 바로 사라지게 한다.
                 enterTransition = { fadeIn(tween(120)) },
@@ -267,10 +274,14 @@ private fun AppContent(startRoute: String, deepLink: Intent?, resetTick: Int, on
                         onOpenSearch = { nav.openTab("search") },
                         onOpenSubway = { st, d -> nav.openSubway(st, d) },
                         onOpenStop = { nav.navigate("stop/$it") },
+                        onOpenWidgetGuide = openGuide,
                     )
                 }
+                composable(WIDGET_GUIDE, enterTransition = { fadeIn(tween(250)) + slideInVertically(tween(300)) { it / 12 } }) {
+                    WidgetGuideScreen(onClose = { nav.popBackStack(WIDGET_GUIDE, inclusive = true) })
+                }
                 composable("directions") { DirectionsScreen(onOpenStop = { nav.navigate("stop/$it") }) }
-                composable("settings") { SettingsScreen() }
+                composable("settings") { SettingsScreen(onOpenWidgetGuide = openGuide) }
                 composable("search") {
                     SearchScreen(
                         onOpenSubway = { st, d -> nav.openSubway(st, d) },
@@ -318,6 +329,8 @@ private fun AppContent(startRoute: String, deepLink: Intent?, resetTick: Int, on
         }
     }
 }
+
+private const val WIDGET_GUIDE = "widget-guide"
 
 /** 하단 탭 이름. 탭 5개가 폭을 나눠 쓰므로 줄바꿈 없이 한 줄로 보여 준다. */
 @Composable

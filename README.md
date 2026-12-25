@@ -30,10 +30,19 @@
 <img src="docs/images/app-stop.png" width="24%" alt="정류장 실시간 도착: 대전역" />
 <img src="docs/images/app-subway.png" width="24%" alt="지하철 1호선: 시청역 양방향 다음 열차" />
 <img src="docs/images/app-timetable.png" width="24%" alt="버스 운행 시간표: 116번" />
-<br /><sub>실제 앱 화면 (대전역 → 갤러리아타임월드 길찾기, 대전역 정류장, 시청역, 116번 시간표)</sub>
+<br /><sub>실제 앱 화면 (대전역 → 갤러리아타임월드 길찾기, 대전역 정류장, 시청역, 116번 시간표). 어두운 화면으로 찍었고, 처음 설치하면 밝은 화면이에요.</sub>
 </div>
 
 <br />
+
+## 📲 설치하기
+
+1. 휴대폰에서 [**최신 APK 내려받기**](https://github.com/JiNS03/Naru/releases/latest/download/naru.apk)를 눌러요.
+2. 내려받은 `naru.apk` 를 열어요. 처음이면 "출처를 알 수 없는 앱 설치"를 브라우저(또는 내 파일)에 허용해 달라고 나와요.
+3. 설치가 끝나면 나루를 열어 즐겨찾기를 추가하고, 홈 화면을 꾹 눌러 **위젯 → 나루**를 놓아요. 자세한 방법은 앱의 **설정 → 위젯 사용법 보기**가 알려 줘요.
+
+새 버전이 나오면 같은 방법으로 받아 설치하면 즐겨찾기와 위젯 설정이 그대로 이어져요.
+내려받은 파일이 맞는지 확인하려면 [릴리스 페이지](https://github.com/JiNS03/Naru/releases)에 적힌 SHA-256 값과 비교해요.
 
 ## 왜 만들었나요
 
@@ -73,7 +82,7 @@
 
 <table>
 <tr>
-<td width="33%"><img src="docs/images/app-directions-list.png" alt="경로 목록: 가장 빠름, +1분, +4분" /></td>
+<td width="33%"><img src="docs/images/app-directions-list.png" alt="경로 목록: 추천 순" /></td>
 <td width="33%"><img src="docs/images/app-trip-map.png" alt="경로 상세: 지도" /></td>
 <td width="33%"><img src="docs/images/app-trip-steps.png" alt="경로 상세: 단계별 안내와 실시간 정보" /></td>
 </tr>
@@ -114,22 +123,30 @@
 </tr>
 </table>
 
-### ✨ 처음 열면
+### ✨ 처음 써도 어렵지 않게
 
 <div align="center">
-<img src="docs/images/screen-welcome.png" width="19%" alt="소개 1: 대전 지하철·버스를 한눈에" />
-<img src="docs/images/screen-favorites.png" width="19%" alt="소개 2: 즐겨찾기" />
-<img src="docs/images/screen-widget.png" width="19%" alt="소개 3: 위젯" />
-<img src="docs/images/screen-directions.png" width="19%" alt="소개 4: 길찾기" />
-<img src="docs/images/screen-start.png" width="19%" alt="소개 5: 시작하기" />
-<br /><sub>움직이는 그림으로 핵심 기능을 소개하고, 마지막에 위치·알림 권한을 고르게 해요. 설정에서 다시 볼 수 있어요.</sub>
+<img src="docs/images/screen-welcome.png" width="19%" alt="소개: 대전 지하철·버스를 한눈에" />
+<img src="docs/images/screen-favorites.png" width="19%" alt="소개: 즐겨찾기" />
+<img src="docs/images/screen-widget.png" width="19%" alt="소개: 홈 화면 위젯" />
+<img src="docs/images/screen-directions.png" width="19%" alt="소개: 길찾기" />
+<img src="docs/images/screen-style.png" width="19%" alt="소개: 밝은 화면과 어두운 화면 고르기" />
+<br /><sub>처음 열면 움직이는 그림으로 핵심 기능을 소개해요. 화면 색도 바로 골라 볼 수 있어요.</sub>
+<br /><br />
+<img src="docs/images/guide-kinds.png" width="19%" alt="위젯 사용법: 위젯 두 가지" />
+<img src="docs/images/guide-place.png" width="19%" alt="위젯 사용법: 홈 화면에 놓기" />
+<img src="docs/images/guide-settings.png" width="19%" alt="위젯 사용법: 꾹 눌러 설정 열기" />
+<img src="docs/images/guide-resize.png" width="19%" alt="위젯 사용법: 크기와 개수 바꾸기" />
+<img src="docs/images/guide-look.png" width="19%" alt="위젯 사용법: 색과 배경 바꾸기" />
+<br /><sub>첫 즐겨찾기를 만들면 위젯 사용법을 따로 알려 줘요. 둘 다 설정 탭에서 다시 볼 수 있어요.</sub>
 </div>
 
 ## 개인정보를 지켜요
 
 - **회원가입·광고·사용 통계가 없어요.** 즐겨찾기, 검색 기록, 위젯 설정은 휴대폰에만 있어요.
-- **위치는 휴대폰 밖으로 나가지 않아요.** 내 주변·길찾기 계산은 기기 안에서 해요.
-- 버스 정보를 받을 때 서버에는 **정류장·노선 번호만** 보내요.
+- **내 위치 좌표를 나루 서버로 보내지 않아요.** 내 주변·길찾기 계산은 휴대폰 안에서 해요.
+- 나루 서버로 보내는 것은 **정류장·노선 번호**와, 길찾기에서 장소를 찾을 때 입력한 **검색어**뿐이에요. 검색어는 카카오 장소 검색에 쓰고 저장하지 않아요.
+- 지도를 열면 카카오가 **화면에 보이는 지역**을 알 수 있어요. 지도 그림을 카카오에서 받아 오기 때문이에요.
 - 공공데이터 인증키는 앱에 넣지 않고 서버(Cloudflare Worker)에만 둬요.
 - 백업·기기 이전에서도 앱 데이터를 빼고, 잠금 화면 알림은 내용을 숨겨요.
 
@@ -165,38 +182,16 @@ flowchart LR
 | 데이터 도구 | Python (시간표·노선·보행로 변환) |
 | 품질 | 단위 테스트, Android Lint, GitHub Actions CI, 의존성 sha256 검증 |
 
-## 직접 빌드하기
+## 개발자라면
 
-JDK 17과 Android SDK가 필요해요.
-
-```bash
-cp local.properties.example local.properties   # sdk.dir 만 채우면 빌드돼요
-./gradlew assembleDebug                         # 앱
-./gradlew testDebugUnitTest lintDebug           # 테스트·린트
-cd proxy && npm test                            # 프록시 테스트
-```
-
-버스 실시간 정보와 지도를 쓰려면 프록시 주소·앱 토큰과 카카오맵 키가 필요해요. 설정 방법은 [프로젝트 보고서 · 실행 방법](docs/REPORT.md#9-실행-방법)을 보세요.
-
-## 문서
+빌드 방법과 폴더 구조는 [개발 안내](docs/development.md)에 있어요.
 
 | 문서 | 내용 |
 | --- | --- |
-| [프로젝트 보고서](docs/REPORT.md) | 배경, 설계, 테스트 결과, 실행 방법 |
+| [개발 안내](docs/development.md) | 구조, 빌드, 프록시 배포, 데이터 갱신 |
 | [길찾기](docs/directions.md) | RAPTOR 엔진과 경로 데이터 |
 | [버스 API](docs/bus-api.md) | 대전 버스 API 필드와 프록시 응답 |
 | [보안·개인정보](docs/security.md) | 무엇이 어디로 가는지, 남은 위험 |
-| [차량 정보·혼잡도 계획](docs/bus-vehicle-congestion.md) | 저상버스·혼잡도 조사와 계획 |
-| [작업 목록](docs/tasks/README.md) | 진행 중인 작업과 상태 |
-
-## 📲 설치하기
-
-1. 휴대폰에서 [**최신 APK 내려받기**](https://github.com/JiNS03/Naru/releases/latest/download/naru.apk)를 눌러요.
-2. 내려받은 `naru.apk` 를 열어요. 처음이면 "출처를 알 수 없는 앱 설치"를 브라우저(또는 내 파일)에 허용해 달라고 나와요.
-3. 설치가 끝나면 나루를 열어 즐겨찾기를 추가하고, 홈 화면을 길게 눌러 **위젯 → 나루**를 놓아요.
-
-새 버전이 나오면 같은 방법으로 받아 설치하면 즐겨찾기와 위젯 설정이 그대로 이어져요.
-내려받은 파일이 맞는지 확인하려면 [릴리스 페이지](https://github.com/JiNS03/Naru/releases)에 적힌 SHA-256 값과 비교해요.
 
 ## 데이터 출처
 

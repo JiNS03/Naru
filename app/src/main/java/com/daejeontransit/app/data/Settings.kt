@@ -14,8 +14,8 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
-/** 화면 테마 */
-enum class ThemeMode(val label: String) { SYSTEM("휴대폰 설정 따라가기"), LIGHT("밝게"), DARK("어둡게") }
+/** 화면 테마. 고르기 전에는 밝게. 저장은 이름으로 하므로 순서는 화면에 보이는 순서일 뿐이다. */
+enum class ThemeMode(val label: String) { LIGHT("밝게"), DARK("어둡게"), SYSTEM("휴대폰 설정 따라가기") }
 
 /** 앱을 열면 처음 보일 탭. NEARBY 는 '내 주변'이 길찾기 탭으로 합쳐지기 전 저장값과 맞추려고 이름을 그대로 둔다. */
 enum class StartTab(val route: String, val label: String) {
@@ -45,6 +45,7 @@ class Settings(private val context: Context) {
     private val recentKey = stringPreferencesKey("recent_searches")
     private val tabOrderKey = stringPreferencesKey("tab_order")
     private val onboardingKey = booleanPreferencesKey("onboarding_done")
+    private val widgetGuideKey = booleanPreferencesKey("widget_guide_seen")
     private val maxTransfersKey = intPreferencesKey("directions_max_transfers")
 
     /** 길찾기 최대 환승 횟수 0~3 (기본 3 = 제한 없음, 엔진 최대). 휴대폰에만 저장. */
@@ -60,6 +61,14 @@ class Settings(private val context: Context) {
     suspend fun setOnboardingDone(done: Boolean) {
         context.dataStore.edit { it[onboardingKey] = done }
     }
+
+    /** 위젯 사용법을 봤거나 안내를 닫았는지 (즐겨찾기 화면의 안내 카드를 한 번만 보여 준다) */
+    val widgetGuideSeen: Flow<Boolean> = context.dataStore.data.map { it[widgetGuideKey] ?: false }
+
+    suspend fun setWidgetGuideSeen() {
+        context.dataStore.edit { it[widgetGuideKey] = true }
+    }
+
     private val defaultStationKey = stringPreferencesKey("subway_default_station")
     private val lastStationKey = stringPreferencesKey("subway_last_station")
 
@@ -113,7 +122,7 @@ class Settings(private val context: Context) {
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { p ->
-        p[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
+        p[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.LIGHT
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

@@ -1,4 +1,4 @@
-# 대전 버스 API 정리 (T05)
+# 대전 버스 API 정리
 
 공공데이터포털 개발계정으로 승인받은 대전광역시 버스정보시스템 API 4종. 루트는 `https://apis.data.go.kr/6300000`.
 오퍼레이션과 요청변수는 포털 상세 페이지 명세(2026-12-05 확인), 응답은 `tools/fetch_bus_samples.ps1` 로 받은 실제 응답(`proxy/test/fixtures/`)을 기준으로 한다.
@@ -7,8 +7,8 @@
 | --- | --- | --- | --- | --- |
 | 정류소별 도착정보 (15157920) | `/arrive` | `getArrInfoByUid` / `getArrInfoByStopID` | `arsId`(5자리) / `BusStopID`(7자리) | 프록시 `/arrivals` |
 | 정류소정보 (15157895) | `/stationinfo` | `getStationByUid` / `getStationByStopID` | `arsId` / `BusStopID` | 도착 버스가 없을 때 정류장 이름 (T06에서 검색) |
-| 노선정보 (15157896) | `/busRouteInfo` | `getRouteInfoAll`, `getRouteInfo`, `getStaionByRoute`, `getStaionByRouteAll` | `reqPage` / `busRouteId` | T08 |
-| 버스 위치정보 (15157881) | `/busposinfo` | `getBusPosByRtid` | `busRouteId` | T08 |
+| 노선정보 (15157896) | `/busRouteInfo` | `getRouteInfoAll`, `getRouteInfo`, `getStaionByRoute`, `getStaionByRouteAll` | `reqPage` / `busRouteId` | 노선 화면 |
+| 버스 위치정보 (15157881) | `/busposinfo` | `getBusPosByRtid` | `busRouteId` | 노선 화면 |
 
 정류장 번호는 두 가지다. **표지판에 적힌 5자리(ARS, `arsId`)** 와 시스템 내부 **7자리(`BUS_NODE_ID`)**. 앱은 둘 다 받고, 사용자에게는 5자리를 안내한다.
 
@@ -54,10 +54,10 @@ powershell -ExecutionPolicy Bypass -File tools\fetch_bus_samples.ps1
 ```
 인증키는 실행할 때만 입력하고 저장 파일에서는 지운다. 빈 결과(`arrivals-empty.xml`)는 덮어쓰지 않는다.
 
-## 노선·정류장 내장 데이터 (T06~T08)
+## 노선·정류장 내장 데이터
 
 대전 API에는 **정류장 이름 검색이 없다**. 전체 정류장은 `getStaionByRouteAll` 을 100건씩 여러 페이지 받아야 얻을 수 있다.
-Cloudflare Workers 무료 플랜은 요청 하나에서 외부 호출을 50번까지만 허용해서, 지시서(T06)처럼 프록시가 매일 목록을 받는 방식은 쓸 수 없다.
+Cloudflare Workers 무료 플랜은 요청 하나에서 외부 호출을 50번까지만 허용해서, 프록시가 매일 목록을 받는 방식은 쓸 수 없다.
 그래서 지하철 시간표처럼 **앱에 내장**한다.
 
 ```powershell
@@ -67,9 +67,9 @@ python tools/bus_network_to_json.py data/bus/raw --version YYYY-MM-DD > app/src/
 
 | 쓰는 곳 | 데이터 |
 | --- | --- |
-| 검색 탭 정류장 이름 검색 (T06) | `stops[].name`, `ars` — 기기 안에서 찾고 검색어를 서버로 보내지 않음 |
-| 내 주변 (T07) | `stops[].lat/lng` — 위치는 기기 안에서 거리 계산에만 씀 |
-| 노선 상세 (T08) | `routes[]`, `routeStops` (경유 순서), `turnIndex` 로 방향 나눔 |
+| 검색 탭 정류장 이름 검색 | `stops[].name`, `ars` — 기기 안에서 찾고 검색어를 서버로 보내지 않음 |
+| 내 주변 | `stops[].lat/lng` — 위치는 기기 안에서 거리 계산에만 씀 |
+| 노선 상세 | `routes[]`, `routeStops` (경유 순서), `turnIndex` 로 방향 나눔 |
 
 실시간 버스 위치만 프록시 `GET /routes/{노선ID 8자리}/buses` (→ `getBusPosByRtid`, 15초 캐시)로 받는다.
 
