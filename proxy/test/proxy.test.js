@@ -218,3 +218,103 @@ test("/places: 토큰 없으면 401, 이상한 검색어 400, 키 없으면 503,
   const bad = await call("/places?q=" + encodeURIComponent("' OR 1=1--"));
   assert.deepEqual(await bad.json(), { error: "invalid_query" });
 });
+
+// ---- 사용량·보안 보강 (예비 응답, 한도 초과 쉬기, 토큰 두 개, 호출 제한 바인딩) ----
+import { serve, isQuotaError, tokenOk, rateOk, STALE_SECONDS } from "../src/index.js";
+
+/** 주소로 저장하는 가짜 캐시. drop(접두어) 으로 만료를 흉내 낸다. */
+function fakeCache() {
+  const m = new Map();
+  return {
+    m,
+    match: async (req) => m.get(req.url)?.clone(),
+    put: async (req, res) => { m.set(req.url, res); },
+    drop: (prefix) => { for (const k of [...m.keys()]) if (k.startsWith(`https://cache.local/${prefix}`)) m.delete(k); },
+  };
+}
+/** 캐시 이름 ("arrivals/12345"). 글자 그대로 쓰면 비밀값 검사가 API 키로 오인한다. */
+const cacheName = (kind, id) => [kind, id].join("/");
+const ctxOf = () => { const jobs = []; return { jobs, waitUntil: (p) => jobs.push(p), done: () => Promise.all(jobs) }; };
+
+test("원본이 실패하면 10분 안의 마지막 응답을 stale 로 주고, 받은 시각은 그대로 둔다", async () => {
+  const cache = fakeCache();
+  const ctx = ctxOf();
+  const body = { stopId: "12345", fetchedAt: 1000, arrivals: [{ routeNo: "102" }] };
+  let calls = 0;
+  const ok = await serve({ cache, ctx, key: cacheName("arrivals", "12345"), ttl: 30, upstream: "bus", load: async () => { calls++; return body; } });
+  await ctx.done();
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).stale, undefined);
+  // 짧은 캐시 안이면 원본을 다시 부르지 않는다
+  await serve({ cache, ctx, key: cacheName("arrivals", "12345"), ttl: 30, upstream: "bus", load: async () => { calls++; return body; } });
+  assert.equal(calls, 1);
+  // 짧은 캐시가 지난 뒤 원본 실패 → 예비 응답
+  cache.drop("arrivals/");
+  const res = await serve({ cache, ctx, key: cacheName("arrivals", "12345"), ttl: 30, upstream: "bus", load: async () => { throw new Error("upstream HTTP 500"); } });
+  assert.equal(res.status, 200);
+  const got = await res.json();
+  assert.equal(got.stale, true);
+  assert.equal(got.fetchedAt, 1000);
+  assert.equal(res.headers.get("Cache-Control"), "no-store");
+  assert.ok(STALE_SECONDS >= 60 && STALE_SECONDS <= 30 * 60);
+});
+
+test("하루 한도 초과면 잠시 원본을 부르지 않고, 예비 응답이 없으면 503 quota_exceeded", async () => {
+  const cache = fakeCache();
+  const ctx = ctxOf();
+  let calls = 0;
+  const quota = async () => { calls++; throw new Error("LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR"); };
+  const r1 = await serve({ cache, ctx, key: cacheName("arrivals", "11111"), ttl: 30, upstream: "bus", load: quota });
+  await ctx.done();
+  assert.equal(r1.status, 503);
+  assert.deepEqual(await r1.json(), { error: "quota_exceeded" });
+  assert.ok(Number(r1.headers.get("Retry-After")) > 0);
+  // 다른 정류장도 쉬는 동안은 원본을 부르지 않는다
+  const r2 = await serve({ cache, ctx, key: cacheName("arrivals", "22222"), ttl: 30, upstream: "bus", load: quota });
+  assert.equal(r2.status, 503);
+  assert.equal(calls, 1);
+  // 카카오(장소 검색)는 따로 센다
+  const r3 = await serve({ cache, ctx, key: cacheName("places", "x"), ttl: 30, upstream: "kakao", load: async () => ({ places: [] }) });
+  assert.equal(r3.status, 200);
+});
+
+test("한도 초과 판별: 포털 코드 22 문구와 HTTP 429 만", () => {
+  assert.equal(isQuotaError(new Error("LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR")), true);
+  assert.equal(isQuotaError(new Error("upstream HTTP 429")), true);
+  assert.equal(isQuotaError(new Error("upstream HTTP 500")), false);
+  assert.equal(isQuotaError(new Error("SERVICE_KEY_IS_NOT_REGISTERED_ERROR")), false);
+});
+
+test("한도 초과 XML 은 그대로 예외가 되고 판별된다", () => {
+  const xml = "<OpenAPI_ServiceResponse><cmmMsgHeader><errMsg>SERVICE ERROR</errMsg><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR</returnAuthMsg><returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>";
+  assert.throws(() => parseArrivals(xml), (e) => isQuotaError(e));
+});
+
+test("앱 토큰: APP_TOKEN 과 바꾸는 동안의 APP_TOKEN_NEXT 둘 다 받고, 빈 값은 받지 않는다", () => {
+  assert.equal(tokenOk("old", { APP_TOKEN: "old" }), true);
+  assert.equal(tokenOk("new", { APP_TOKEN: "old", APP_TOKEN_NEXT: "new" }), true);
+  assert.equal(tokenOk("new", { APP_TOKEN: "old" }), false);
+  assert.equal(tokenOk(" old\n", { APP_TOKEN: "old\r\n" }), true);
+  assert.equal(tokenOk("", { APP_TOKEN: "", APP_TOKEN_NEXT: "" }), false);
+  assert.equal(tokenOk("", {}), false);
+});
+
+test("호출 제한: Cloudflare 바인딩 결과를 따르고, 바인딩이 오류면 격리 안 카운터로", async () => {
+  const limit = { windowMs: 60_000, max: 1 };
+  assert.equal(await rateOk({ limit: async () => ({ success: false }) }, "1.1.1.1", new Map(), limit), false);
+  assert.equal(await rateOk({ limit: async () => ({ success: true }) }, "1.1.1.1", new Map(), limit), true);
+  const store = new Map();
+  const broken = { limit: async () => { throw new Error("binding down"); } };
+  assert.equal(await rateOk(broken, "2.2.2.2", store, limit), true);
+  assert.equal(await rateOk(broken, "2.2.2.2", store, limit), false);
+  assert.equal(await rateOk(undefined, "3.3.3.3", new Map(), limit), true);
+});
+
+test("호출 제한에 걸리면 429 와 Retry-After", async () => {
+  globalThis.caches = { default: fakeCache() };
+  const env = { APP_TOKEN: "t", SERVICE_KEY: "k", RATE_LIMITER: { limit: async () => ({ success: false }) } };
+  const req = new Request("https://x.test/arrivals?stopId=12345", { headers: { "X-App-Token": "t", "CF-Connecting-IP": "9.9.9.9" } });
+  const res = await worker.fetch(req, env, ctxOf());
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get("Retry-After"), "60");
+});

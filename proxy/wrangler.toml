@@ -17,3 +17,17 @@ ARRIVE_OPERATION = "getArrInfoByStopID"
 #   npx wrangler secret put SERVICE_KEY   (공공데이터포털 '일반 인증키(Decoding)')
 #   npx wrangler secret put APP_TOKEN     (앱 local.properties 의 proxy.appToken 과 같은 값)
 #   npx wrangler secret put KAKAO_REST_KEY (카카오 개발자 콘솔 > 앱 키 > REST API 키. 길찾기 장소 검색용, 없으면 장소 검색만 꺼진다)
+#   npx wrangler secret put APP_TOKEN_NEXT (토큰을 바꿀 때만. 새 토큰을 넣은 앱을 배포하고, 사용자들이 업데이트하면
+#                                          APP_TOKEN 을 새 값으로 바꾸고 APP_TOKEN_NEXT 는 지운다: npx wrangler secret delete APP_TOKEN_NEXT)
+
+# IP당 호출 제한 (Cloudflare Workers Rate Limiting, 무료). 같은 위치의 모든 서버 조각이 함께 센다.
+# namespace_id 는 이 계정 안에서 겹치지 않는 숫자면 된다. period 는 10 또는 60(초)만 된다.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "PLACE_LIMITER"
+namespace_id = "1002"
+simple = { limit = 20, period = 60 }

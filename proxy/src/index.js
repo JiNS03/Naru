@@ -6,6 +6,8 @@
  * - 원본 XML을 앱이 쓰기 쉬운 작은 JSON으로 바꾼다.
  * - 같은 정류장 요청은 30초 동안 캐시해서 호출 한도(개발계정 하루 10,000건)를 아낀다.
  *
+ * - 원본이 실패하거나 하루 한도가 차면 10분 안의 마지막 응답을 stale 표시와 함께 준다.
+ *
  * 열어 둔 경로 (모두 GET, 앱 토큰 확인, IP당 호출 제한, 짧은 캐시)
  * - /arrivals?stopId=...   정류장 도착 예정
  *     stopId 5자리: 정류장 표지판 번호(ARS) → getArrInfoByUid
@@ -34,8 +36,18 @@ export const DAEJEON_RECT = { minLng: 127.24, minLat: 36.18, maxLng: 127.56, max
 const PLACE_MAX = 15;
 // 원본(공공데이터) 서버가 특정 정류장에서 응답하지 않고 멈출 때가 있다. 이만큼 기다리면 끊고 504 를 준다.
 export const UPSTREAM_TIMEOUT_MS = 6000;
-const RATE_LIMIT = { windowMs: 60_000, max: 60 }; // IP당 분당 60회 (격리 단위 best-effort)
+/**
+ * IP당 분당 호출 수. Cloudflare 호출 제한 기능(wrangler.toml 의 [[ratelimits]], 바인딩 RATE_LIMITER·PLACE_LIMITER)이
+ * 있으면 그것을 쓰고(같은 위치의 모든 서버 조각이 함께 센다), 없으면(로컬 테스트 등) 이 격리 안에서만 센다.
+ */
+const RATE_LIMIT = { windowMs: 60_000, max: 60 };
+const PLACE_RATE_LIMIT = { windowMs: 60_000, max: 20 }; // 장소 검색은 카카오 한도를 쓰니 더 적게
 const hits = new Map();
+const placeHits = new Map();
+/** 원본이 실패하면 이 시간 안에 받아 둔 마지막 응답을 'stale' 표시와 함께 준다 (받은 시각 fetchedAt 은 그대로). */
+export const STALE_SECONDS = 10 * 60;
+/** 원본 하루 한도가 다 찼다는 답을 받으면 이 시간 동안 원본을 부르지 않는다 (한도 초과 상태에서 계속 두드리지 않게). */
+export const COOLDOWN_SECONDS = 10 * 60;
 
 export default {
   async fetch(request, env, ctx) {
@@ -44,72 +56,124 @@ export default {
     const routeMatch = ROUTE_PATH.exec(url.pathname);
     if (url.pathname !== "/arrivals" && url.pathname !== "/places" && !routeMatch) return json({ error: "not_found" }, 404);
 
-    // 비밀 값을 PowerShell 파이프로 넣으면 끝에 줄바꿈이 붙을 수 있어 앞뒤 공백을 지우고 비교한다.
-    const appToken = String(env.APP_TOKEN ?? "").trim();
-    if (!appToken || !timingSafeEqual((request.headers.get("X-App-Token") || "").trim(), appToken)) {
-      return json({ error: "unauthorized" }, 401);
-    }
+    if (!tokenOk(request.headers.get("X-App-Token"), env)) return json({ error: "unauthorized" }, 401);
 
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-    if (!allow(ip, Date.now())) return json({ error: "rate_limited" }, 429);
+    const isPlace = url.pathname === "/places";
+    const ok = isPlace
+      ? await rateOk(env.PLACE_LIMITER, ip, placeHits, PLACE_RATE_LIMIT)
+      : await rateOk(env.RATE_LIMITER, ip, hits, RATE_LIMIT);
+    if (!ok) return json({ error: "rate_limited" }, 429, { "Retry-After": "60" });
 
     const cache = caches.default;
 
-    if (url.pathname === "/places") {
+    if (isPlace) {
       const q = normalizePlaceQuery(url.searchParams.get("q"));
       if (!q) return json({ error: "invalid_query" }, 400);
       if (!String(env.KAKAO_REST_KEY ?? "").trim()) return json({ error: "places_unavailable" }, 503);
-      const cacheKey = new Request(`https://cache.local/places/${encodeURIComponent(q)}`);
-      const cached = await cache.match(cacheKey);
-      if (cached) return cached;
-      let body;
-      try {
-        body = await fetchPlaces(env, q);
-      } catch (e) {
-        return upstreamError(e);
-      }
-      const res = json(body, 200, { "Cache-Control": `public, max-age=${PLACE_CACHE_SECONDS}` });
-      ctx.waitUntil(cache.put(cacheKey, res.clone()));
-      return res;
+      return serve({ cache, ctx, key: `places/${encodeURIComponent(q)}`, ttl: PLACE_CACHE_SECONDS, upstream: "kakao", load: () => fetchPlaces(env, q) });
     }
 
     if (routeMatch) {
       const routeId = routeMatch[1];
-      const cacheKey = new Request(`https://cache.local/routes/${routeId}/buses`);
-      const cached = await cache.match(cacheKey);
-      if (cached) return cached;
-      let body;
-      try {
-        body = await fetchBusPositions(env, routeId);
-      } catch (e) {
-        return upstreamError(e); // 원본 오류 문구는 내부 정보라 앱에 넘기지 않는다
-      }
-      const res = json(body, 200, { "Cache-Control": `public, max-age=${BUS_CACHE_SECONDS}` });
-      ctx.waitUntil(cache.put(cacheKey, res.clone()));
-      return res;
+      return serve({ cache, ctx, key: `routes/${routeId}/buses`, ttl: BUS_CACHE_SECONDS, upstream: "bus", load: () => fetchBusPositions(env, routeId) });
     }
 
     const stopId = url.searchParams.get("stopId") || "";
     if (!STOP_ID.test(stopId)) return json({ error: "invalid_stop_id" }, 400);
 
     // 캐시 키에는 토큰이나 다른 파라미터를 넣지 않는다.
-    const cacheKey = new Request(`https://cache.local/arrivals/${stopId}`);
-    const cached = await cache.match(cacheKey);
-    if (cached) return cached;
-
-    let body;
-    try {
-      body = await fetchArrivals(env, stopId);
-      // 도착 예정 버스가 없으면 응답에 정류장 이름이 없어서 정류소정보로 채운다.
-      if (!body.stopName) body.stopName = await cachedStopName(env, stopId, cache, ctx);
-    } catch (e) {
-      return upstreamError(e); // 원본 오류 문구는 내부 정보라 앱에 넘기지 않는다
-    }
-    const res = json(body, 200, { "Cache-Control": `public, max-age=${CACHE_SECONDS}` });
-    ctx.waitUntil(cache.put(cacheKey, res.clone()));
-    return res;
+    return serve({
+      cache, ctx, key: `arrivals/${stopId}`, ttl: CACHE_SECONDS, upstream: "bus",
+      load: async () => {
+        const body = await fetchArrivals(env, stopId);
+        // 도착 예정 버스가 없으면 응답에 정류장 이름이 없어서 정류소정보로 채운다.
+        if (!body.stopName) body.stopName = await cachedStopName(env, stopId, cache, ctx);
+        return body;
+      },
+    });
   },
 };
+
+/**
+ * 캐시 → 원본 순서로 답한다.
+ * - 짧은 캐시(ttl)에 있으면 그대로. 사용자가 많아도 같은 정류장은 ttl 동안 원본을 한 번만 부른다.
+ * - 원본 한도 초과로 쉬는 중이면 원본을 부르지 않는다.
+ * - 원본이 실패하면 [STALE_SECONDS] 안의 마지막 응답을 stale: true 로 준다. 없으면 오류 코드만.
+ *   fetchedAt(원본을 받은 시각)은 바꾸지 않아서, 앱은 지난 시간만큼 남은 시간을 줄이고 '몇 분 전 정보'로 보여 준다.
+ */
+export async function serve({ cache, ctx, key, ttl, upstream, load }) {
+  const freshKey = cacheRequest(key);
+  const staleKey = cacheRequest(`stale/${key}`);
+  const coolKey = cacheRequest(`cooldown/${upstream}`);
+  const hit = await cache.match(freshKey);
+  if (hit) return hit;
+
+  if (await cache.match(coolKey)) return (await staleResponse(cache, staleKey)) ?? quotaExceeded();
+
+  let body;
+  try {
+    body = await load();
+  } catch (e) {
+    const quota = isQuotaError(e);
+    if (quota) ctx.waitUntil(cache.put(coolKey, json({ cooldown: true }, 200, { "Cache-Control": `public, max-age=${COOLDOWN_SECONDS}` })));
+    // 원본 오류 문구는 내부 정보라 앱에 넘기지 않는다
+    return (await staleResponse(cache, staleKey)) ?? (quota ? quotaExceeded() : upstreamError(e));
+  }
+  const res = json(body, 200, { "Cache-Control": `public, max-age=${ttl}` });
+  const stale = json(body, 200, { "Cache-Control": `public, max-age=${Math.max(ttl, STALE_SECONDS)}` });
+  ctx.waitUntil(Promise.all([cache.put(freshKey, res.clone()), cache.put(staleKey, stale)]));
+  return res;
+}
+
+function cacheRequest(key) {
+  return new Request(`https://cache.local/${key}`);
+}
+
+async function staleResponse(cache, staleKey) {
+  const hit = await cache.match(staleKey);
+  if (!hit) return null;
+  try {
+    const body = await hit.json();
+    return json({ ...body, stale: true }, 200, { "Cache-Control": "no-store" });
+  } catch {
+    return null;
+  }
+}
+
+function quotaExceeded() {
+  return json({ error: "quota_exceeded" }, 503, { "Retry-After": String(COOLDOWN_SECONDS) });
+}
+
+/** 공공데이터포털 하루 한도 초과(LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR, 코드 22) 또는 원본 HTTP 429 */
+export function isQuotaError(e) {
+  return /LIMITED_NUMBER_OF_SERVICE_REQUESTS|upstream HTTP 429/.test(String(e?.message ?? ""));
+}
+
+/**
+ * 앱 토큰 확인. APP_TOKEN 과, 토큰을 바꾸는 동안만 넣는 APP_TOKEN_NEXT 둘 다 받는다.
+ * (새 토큰을 넣은 앱을 배포하고, 사용자들이 업데이트한 뒤 옛 토큰을 지우면 기존 앱이 갑자기 멈추지 않는다)
+ * 비밀 값을 PowerShell 파이프로 넣으면 끝에 줄바꿈이 붙을 수 있어 앞뒤 공백을 지우고 비교한다.
+ */
+export function tokenOk(given, env) {
+  const t = String(given ?? "").trim();
+  const valid = [env.APP_TOKEN, env.APP_TOKEN_NEXT].map((v) => String(v ?? "").trim()).filter(Boolean);
+  let ok = false;
+  for (const v of valid) ok = timingSafeEqual(t, v) || ok; // 둘 다 비교해서 걸리는 시간이 같게
+  return ok;
+}
+
+/** 호출 제한. Cloudflare 바인딩이 있으면 그것으로, 없거나 오류면 격리 안 카운터로. */
+export async function rateOk(binding, ip, store, limit) {
+  if (binding && typeof binding.limit === "function") {
+    try {
+      return (await binding.limit({ key: ip })).success === true;
+    } catch {
+      // 바인딩 오류 때는 아래 카운터로 대신한다
+    }
+  }
+  return allow(ip, Date.now(), store, limit);
+}
 
 /**
  * 비밀 값으로 넣은 인증키를 원래 키(Decoding)로 맞춘다.
