@@ -10,7 +10,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -30,13 +29,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,13 +43,11 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Subway
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -71,9 +66,10 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -82,123 +78,58 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.daejeontransit.app.data.ThemeMode
 import com.daejeontransit.app.data.location.LOCATION_PERMISSIONS
 import com.daejeontransit.app.data.location.hasCoarseLocation
+import com.daejeontransit.app.transitApp
+import com.daejeontransit.app.ui.theme.DarkTransitPalette
+import com.daejeontransit.app.ui.theme.LightTransitPalette
 import com.daejeontransit.app.ui.theme.TransitColors
+import com.daejeontransit.app.ui.theme.TransitPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.absoluteValue
 
 /**
- * 처음 연 사람을 위한 소개 (5장). 장마다 움직이는 그림으로 핵심 기능을 보여 주고, 마지막 장에서 권한을 고른다.
- * 다 보거나 '건너뛰기'를 누르면 다시 나오지 않는다. 설정 탭의 '사용 방법 다시 보기'로 언제든 볼 수 있다.
+ * 처음 연 사람을 위한 소개 (6장). 장마다 움직이는 그림으로 핵심 기능을 보여 주고, 5장에서 화면 색을 골라 보게 한 뒤
+ * 마지막 장에서 권한을 고른다. 다 보거나 '건너뛰기'를 누르면 다시 나오지 않는다.
+ * 설정 탭의 '사용 방법 다시 보기'로 언제든 볼 수 있다. 위젯은 여기서 소개만 하고 자세한 사용법은 [WidgetGuideScreen].
  */
 @Composable
 fun OnboardingScreen(onFinish: () -> Unit) {
-    val pages = 5
-    val pager = rememberPagerState { pages }
-    val scope = rememberCoroutineScope()
-    val page = pager.currentPage
-    // 장마다 다른 색이 은은하게 번진다
-    val accent by animateColorAsState(
-        when (page) {
-            0 -> TransitColors.Primary
-            1 -> TransitColors.Star
-            2 -> TransitColors.Line1
-            3 -> TransitColors.Primary
-            else -> TransitColors.Line1
-        },
-        animationSpec = tween(600),
-        label = "accent",
-    )
-
-    Box(
-        Modifier.fillMaxSize()
-            .background(TransitColors.Background)
-            .background(Brush.verticalGradient(0f to accent.copy(alpha = 0.22f), 0.55f to Color.Transparent)),
-    ) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            // 높이를 고정해 마지막 장에서 건너뛰기가 사라져도 제목이 움직이지 않게
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("나루", fontSize = 18.sp, fontWeight = FontWeight.Black, color = TransitColors.Ink, modifier = Modifier.padding(start = 8.dp).weight(1f))
-                if (page < pages - 1) TextButton(onClick = onFinish) { Text("건너뛰기", color = TransitColors.SubInk) }
-            }
-            HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { i ->
-                // 넘길 때 살짝 겹치며 흐려지는 효과
-                val offset = ((pager.currentPage - i) + pager.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
-                Box(
-                    Modifier.fillMaxSize().graphicsLayer {
-                        alpha = 1f - offset * 0.6f
-                        val s = 1f - offset * 0.08f
-                        scaleX = s; scaleY = s
-                    },
-                ) {
-                    when (i) {
-                        0 -> Page(
-                            art = { WelcomeArt(active = page == 0) },
-                            title = "대전 지하철·버스를\n한눈에",
-                            body = "지하철 시간표와 버스 실시간 도착을 한곳에서 봐요. 자주 타는 것만 골라 두면 열자마자 보여요.",
-                        )
-                        1 -> Page(
-                            art = { FavoriteArt(active = page == 1) },
-                            title = "별표 하나로\n즐겨찾기",
-                            body = "역·정류장·버스 화면에서 ☆를 누르세요. 카드를 길게 누르면 그룹과 막차 알림을, '편집'에서는 순서를 바꿔요.",
-                        )
-                        2 -> Page(
-                            art = { WidgetArt(active = page == 2) },
-                            title = "홈 화면에서\n바로 확인",
-                            body = "나루 위젯을 놓으면 앱을 열지 않아도 남은 시간이 보여요. 크기에 맞춰 알아서 배치되고, 길게 눌러 띄울 것과 투명도를 골라요.",
-                        )
-                        3 -> Page(
-                            art = { RouteArt(active = page == 3) },
-                            title = "앱 안에서\n길찾기",
-                            body = "출발과 도착만 고르면 걷기·버스·지하철 경로를 찾아요. 버스만, 지하철만도 고를 수 있고 운행이 끝난 시간엔 첫차를 알려 줘요.",
-                        )
-                        else -> PermissionPage()
-                    }
-                }
-            }
-            // 아래: 쪽 표시 + 다음/시작
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(pages) { i ->
-                        val w by animateDpAsState(if (i == page) 22.dp else 7.dp, spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "dot")
-                        Box(
-                            Modifier.height(7.dp).width(w).clip(CircleShape)
-                                .background(if (i == page) accent else TransitColors.Track),
-                        )
-                    }
-                }
-                val last = page == pages - 1
-                Button(
-                    onClick = { if (last) onFinish() else scope.launch { pager.animateScrollToPage(page + 1) } },
-                    colors = ButtonDefaults.buttonColors(containerColor = TransitColors.Primary, contentColor = TransitColors.OnPrimary),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.heightIn(min = 52.dp),
-                ) { Text(if (last) "시작하기" else "다음", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 12.dp)) }
-            }
+    TutorialPager(
+        title = "나루",
+        accents = listOf(
+            TransitColors.Primary, TransitColors.Star, TransitColors.Line1,
+            TransitColors.Primary, TransitColors.Urgent, TransitColors.Line1,
+        ),
+        skipLabel = "건너뛰기",
+        lastLabel = "시작하기",
+        onSkip = onFinish,
+        onFinish = onFinish,
+    ) { i, active ->
+        when (i) {
+            0 -> TutorialPage(
+                title = "대전 지하철·버스를\n한눈에",
+                body = "지하철 시간표와 버스 실시간 도착을 한곳에서 봐요. 자주 타는 것만 골라 두면 열자마자 보여요.",
+            ) { WelcomeArt(active) }
+            1 -> TutorialPage(
+                title = "별표 하나로\n즐겨찾기",
+                body = "역·정류장·버스 화면에서 ☆를 누르세요. 카드를 길게 누르면 그룹과 막차 알림을, '편집'에서는 순서를 바꿔요.",
+            ) { FavoriteArt(active) }
+            2 -> TutorialPage(
+                title = "홈 화면에서\n바로 확인",
+                body = "나루 위젯을 놓으면 앱을 열지 않아도 남은 시간이 보여요. 자세한 사용법은 즐겨찾기를 만들면 따로 알려 드릴게요.",
+            ) { WidgetArt(active) }
+            3 -> TutorialPage(
+                title = "앱 안에서\n길찾기",
+                body = "출발과 도착만 고르면 걷기·버스·지하철 경로를 찾아요. 버스만, 지하철만도 고를 수 있고 운행이 끝난 시간엔 첫차를 알려 줘요.",
+            ) { RouteArt(active) }
+            4 -> TutorialPage(
+                title = "내 취향대로\n바꿔 보세요",
+                body = "어두운 화면이 편하면 지금 눌러 보세요. 처음 보일 화면, 하단 탭 순서, 기본 역, 막차 알림 시간도 '설정' 탭에서 언제든 바꿔요.",
+            ) { StyleArt(active) }
+            else -> PermissionPage()
         }
-    }
-}
-
-@Composable
-private fun Page(art: @Composable () -> Unit, title: String, body: String) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { art() }
-        Text(
-            title,
-            fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Black,
-            color = TransitColors.Ink, textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(14.dp))
-        Text(
-            body,
-            fontSize = 16.sp, lineHeight = 24.sp, color = TransitColors.SubInk, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(bottom = 24.dp),
-        )
     }
 }
 
@@ -431,7 +362,71 @@ private fun LegPill(icon: ImageVector, label: String, color: Color) {
     }
 }
 
-/** 5장: 권한 고르기 (모두 선택 사항) */
+/** 5장: 밝은 화면과 어두운 화면이 번갈아 쓸고 지나가는 그림과, 바로 바꿔 보는 버튼 */
+@Composable
+private fun StyleArt(active: Boolean) {
+    val settings = LocalContext.current.transitApp.settings
+    val scope = rememberCoroutineScope()
+    val mode by settings.themeMode.collectAsState(initial = ThemeMode.LIGHT)
+    val t by rememberLoop(active, millis = 6000, still = 0.3f)
+    // 0 이면 모두 밝게, 1 이면 모두 어둡게. 경계가 왼쪽에서 오른쪽으로 갔다가 돌아온다.
+    val dark = during(t, 0.08f, 0.38f, 0.58f, 0.88f)
+    Column(Modifier.width(300.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).border(1.dp, TransitColors.Track, RoundedCornerShape(24.dp))) {
+            StyleSample(LightTransitPalette)
+            Box(
+                Modifier.matchParentSize().drawWithContent {
+                    clipRect(right = size.width * dark) { this@drawWithContent.drawContent() }
+                },
+            ) { StyleSample(DarkTransitPalette) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(ThemeMode.LIGHT to "밝게", ThemeMode.DARK to "어둡게", ThemeMode.SYSTEM to "휴대폰 따라").forEach { (m, label) ->
+                val on = m == mode
+                val bg by animateColorAsState(if (on) TransitColors.Primary else TransitColors.Surface, label = "chip")
+                Box(
+                    Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(bg)
+                        .selectable(selected = on, role = Role.RadioButton) { scope.launch { settings.setThemeMode(m) } }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (on) TransitColors.OnPrimary else TransitColors.SubInk) }
+            }
+        }
+        // 설정에서 바꿀 수 있는 것들이 차례로 밝아진다
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("처음 화면", "탭 순서", "기본 역", "막차 알림").forEachIndexed { i, label ->
+                val glow = during(t, i * 0.22f + 0.02f, i * 0.22f + 0.1f, i * 0.22f + 0.2f, i * 0.22f + 0.3f)
+                Text(
+                    label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TransitColors.Ink, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(TransitColors.Urgent.copy(alpha = 0.10f + 0.22f * glow))
+                        .padding(horizontal = 9.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 테마 예시 화면 (색 묶음을 직접 받아 지금 앱 테마와 상관없이 그린다) */
+@Composable
+private fun StyleSample(p: TransitPalette) {
+    Column(Modifier.fillMaxWidth().background(p.background).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("즐겨찾기", fontSize = 16.sp, fontWeight = FontWeight.Black, color = p.ink)
+        listOf(Triple("시청역 반석행", "1호선", "3분"), Triple("102", "시청", "7분")).forEachIndexed { i, (title, sub, big) ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.surface).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (i == 1) p.primary else p.ink)
+                    Text(sub, fontSize = 11.sp, color = p.subInk)
+                }
+                Text(big, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (i == 0) p.urgent else p.ink)
+            }
+        }
+    }
+}
+
+/** 6장: 권한 고르기 (모두 선택 사항) */
 @Composable
 private fun PermissionPage() {
     val context = LocalContext.current

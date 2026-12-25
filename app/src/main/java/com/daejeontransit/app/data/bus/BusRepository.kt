@@ -23,6 +23,8 @@ class BusRepository(private val onFresh: suspend (stopId: String, data: StopArri
         val client = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(8, TimeUnit.SECONDS)
+            // 프록시는 다른 주소로 넘기지 않는다. 따라가면 앱 토큰 머리글이 그 주소로도 갈 수 있어 막는다.
+            .followRedirects(false)
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
                     .header("X-App-Token", BuildConfig.PROXY_APP_TOKEN)

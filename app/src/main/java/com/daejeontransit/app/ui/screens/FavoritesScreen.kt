@@ -15,6 +15,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import com.daejeontransit.app.data.bus.sortedForDisplay
 import com.daejeontransit.app.ui.components.rememberRouteClock
 import com.daejeontransit.app.data.bus.matchesRouteFilter
@@ -45,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,6 +91,7 @@ fun FavoritesScreen(
     onOpenSearch: () -> Unit,
     onOpenSubway: (station: String, direction: Direction) -> Unit,
     onOpenStop: (stopId: String) -> Unit,
+    onOpenWidgetGuide: () -> Unit,
 ) {
     val app = LocalContext.current.transitApp
     val vm: FavoritesViewModel = viewModel { FavoritesViewModel(app) }
@@ -100,6 +103,10 @@ fun FavoritesScreen(
     val dayType by vm.dayTypeLabel.collectAsState()
     val now = rememberNow()
     val requestNotifications = LocalRequestNotifications.current
+
+    // 위젯에 띄울 것이 생긴 뒤(첫 즐겨찾기를 만든 뒤)에 한 번만 위젯 사용법을 권한다. 읽기 전에는 숨긴다.
+    val guideSeen by app.settings.widgetGuideSeen.collectAsState(initial = true)
+    val scope = rememberCoroutineScope()
 
     var selected by rememberSaveable { mutableStateOf(ALL) }
     var kind by rememberSaveable { mutableStateOf(KIND_ALL) }
@@ -194,6 +201,15 @@ fun FavoritesScreen(
             }
         }
         if (isSample) item { NoticeBox("지금은 예시 시간표예요. 실제 시간표로 바꾸는 방법은 README를 보세요.") }
+        if (!guideSeen && favorites.isNotEmpty() && !editMode) {
+            item(key = "widget-guide") {
+                WidgetGuideCard(
+                    onOpen = onOpenWidgetGuide,
+                    onDismiss = { scope.launch { app.settings.setWidgetGuideSeen() } },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
         if (visible.isEmpty()) {
             item {
                 TransitCard {

@@ -1,4 +1,4 @@
-﻿# 대전 버스 전체 노선과 노선별 경유 정류장을 받아 data/bus/raw/ 에 저장한다 (T06~T08 앱 내장 데이터용).
+﻿# 대전 버스 전체 노선과 노선별 경유 정류장을 받아 data/bus/raw/ 에 저장한다 (앱 내장 데이터용).
 # 받은 뒤 tools/bus_network_to_json.py 로 app/src/main/assets/bus_network.json 을 만든다.
 # 인증키는 입력받아 요청에만 쓰고, 저장 파일에서는 REDACTED 로 지운다. raw 폴더는 git 에 올리지 않는다.
 #

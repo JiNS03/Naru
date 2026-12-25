@@ -60,13 +60,13 @@ private val LEAD_CHOICES = listOf(10, 20, 30, 45, 60)
 
 /** 개인 설정. 모두 기기 안(DataStore)에만 저장한다. */
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onOpenWidgetGuide: () -> Unit) {
     val app = LocalContext.current.transitApp
     val s = app.settings
     val scope = rememberCoroutineScope()
     val requestNotifications = LocalRequestNotifications.current
 
-    val theme by s.themeMode.collectAsState(initial = ThemeMode.SYSTEM)
+    val theme by s.themeMode.collectAsState(initial = ThemeMode.LIGHT)
     val startTab by s.startTab.collectAsState(initial = StartTab.FAVORITES)
     val favKind by s.favoriteKind.collectAsState(initial = FavoriteKind.ALL)
     val alertsOn by s.lastTrainAlertsEnabled.collectAsState(initial = true)
@@ -142,18 +142,9 @@ fun SettingsScreen() {
                         }
                     }
                 }
-                val canPin = remember { AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported }
-                if (canPin) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            AppWidgetManager.getInstance(context).requestPinAppWidget(ComponentName(context, TransitWidgetReceiver::class.java), null, null)
-                        }) { Text("즐겨찾기 위젯 추가") }
-                        OutlinedButton(onClick = {
-                            AppWidgetManager.getInstance(context).requestPinAppWidget(ComponentName(context, com.daejeontransit.app.widget.TransitRouteWidgetReceiver::class.java), null, null)
-                        }) { Text("경로 위젯 추가") }
-                    }
-                }
-                Help("위젯마다 띄울 즐겨찾기를 따로 고를 수 있어요. 홈 화면에서 위젯을 길게 눌러 설정을 열어도 돼요. 화면이 여러 개면 위젯을 누를 때마다 다음 화면으로 넘어가요. 앱은 위젯 제목 줄을 누르면 열리고, 오른쪽 위 ↻ 를 누르면 버스 정보를 바로 새로 받아요.")
+                AddWidgetButtons()
+                OutlinedButton(onClick = onOpenWidgetGuide) { Text("위젯 사용법 보기") }
+                Help("홈 화면에서 위젯을 꾹 눌러도 설정을 열 수 있어요.")
             }
         }
         item {
@@ -275,6 +266,22 @@ private fun <T> Chips(options: List<T>, selected: T, label: (T) -> String, onSel
                     labelColor = TransitColors.SubInk,
                 ),
             )
+        }
+    }
+}
+
+/** 홈 화면에 위젯 놓기 (홈 화면 앱이 지원할 때만 보인다) */
+@Composable
+internal fun AddWidgetButtons(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val manager = remember { AppWidgetManager.getInstance(context) }
+    if (!manager.isRequestPinAppWidgetSupported) return
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { manager.requestPinAppWidget(ComponentName(context, TransitWidgetReceiver::class.java), null, null) }) {
+            Text("즐겨찾기 위젯 추가")
+        }
+        OutlinedButton(onClick = { manager.requestPinAppWidget(ComponentName(context, com.daejeontransit.app.widget.TransitRouteWidgetReceiver::class.java), null, null) }) {
+            Text("경로 위젯 추가")
         }
     }
 }

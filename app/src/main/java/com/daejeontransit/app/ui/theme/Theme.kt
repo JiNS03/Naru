@@ -1,16 +1,20 @@
 package com.daejeontransit.app.ui.theme
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -87,6 +91,32 @@ val DarkTransitPalette = TransitPalette(
     header = Color(0xFF2741A8),
 )
 
+/** 두 색 묶음 사이 (0 이면 [a], 1 이면 [b]). 테마를 바꿀 때 색이 부드럽게 이어지게 한다. */
+internal fun lerpPalette(a: TransitPalette, b: TransitPalette, f: Float) = when (f) {
+    0f -> a
+    1f -> b
+    else -> TransitPalette(
+        background = lerp(a.background, b.background, f),
+        surface = lerp(a.surface, b.surface, f),
+        ink = lerp(a.ink, b.ink, f),
+        subInk = lerp(a.subInk, b.subInk, f),
+        faint = lerp(a.faint, b.faint, f),
+        divider = lerp(a.divider, b.divider, f),
+        track = lerp(a.track, b.track, f),
+        primary = lerp(a.primary, b.primary, f),
+        onPrimary = lerp(a.onPrimary, b.onPrimary, f),
+        primarySoft = lerp(a.primarySoft, b.primarySoft, f),
+        urgent = lerp(a.urgent, b.urgent, f),
+        urgentSoft = lerp(a.urgentSoft, b.urgentSoft, f),
+        urgentInk = lerp(a.urgentInk, b.urgentInk, f),
+        line1 = lerp(a.line1, b.line1, f),
+        line1Soft = lerp(a.line1Soft, b.line1Soft, f),
+        star = lerp(a.star, b.star, f),
+        starSoft = lerp(a.starSoft, b.starSoft, f),
+        header = lerp(a.header, b.header, f),
+    )
+}
+
 private val LocalTransitPalette = staticCompositionLocalOf { LightTransitPalette }
 
 /** 화면에서 쓰는 색. 지금 테마(밝게/어둡게)에 맞는 값을 돌려준다. */
@@ -142,7 +172,8 @@ private val DarkScheme = schemeFor(DarkTransitPalette, dark = true)
 
 @Composable
 fun TransitTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val palette = if (dark) DarkTransitPalette else LightTransitPalette
+    val f by animateFloatAsState(if (dark) 1f else 0f, tween(350), label = "theme")
+    val palette = lerpPalette(LightTransitPalette, DarkTransitPalette, f)
     CompositionLocalProvider(LocalTransitPalette provides palette) {
         MaterialTheme(
             colorScheme = if (dark) DarkScheme else LightScheme,
