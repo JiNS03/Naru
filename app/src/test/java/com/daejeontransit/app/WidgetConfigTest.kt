@@ -96,4 +96,13 @@ class StopRowsTest {
     @Test fun `도착 정보가 없으면 정류장 한 줄 그대로`() {
         org.junit.Assert.assertEquals(listOf(stop), com.daejeontransit.app.widget.StopRows.split(stop, null))
     }
+
+    @Test fun `새벽 1시 30분부터 4시 59분까지는 주기 작업이 버스 정보를 받지 않는다`() {
+        fun t(h: Int, m: Int) = java.time.LocalTime.of(h, m)
+        org.junit.Assert.assertFalse(com.daejeontransit.app.widget.isBusQuietHour(t(1, 29)))
+        org.junit.Assert.assertTrue(com.daejeontransit.app.widget.isBusQuietHour(t(1, 30)))
+        org.junit.Assert.assertTrue(com.daejeontransit.app.widget.isBusQuietHour(t(4, 59)))
+        org.junit.Assert.assertFalse(com.daejeontransit.app.widget.isBusQuietHour(t(5, 0)))
+        org.junit.Assert.assertFalse(com.daejeontransit.app.widget.isBusQuietHour(t(23, 30)))
+    }
 }

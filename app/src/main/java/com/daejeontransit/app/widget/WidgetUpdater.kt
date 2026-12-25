@@ -108,12 +108,20 @@ object WidgetUpdater {
         am.setAndAllowWhileIdle(AlarmManager.RTC, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi)
     }
 
-    /** 위젯마다 버스 정보를 새로 받고 다시 그린다 (15분 주기 작업). */
-    suspend fun refreshAll(context: Context) {
+    /**
+     * 위젯마다 버스 정보를 새로 받고 다시 그린다 (15분 주기 작업).
+     * 버스가 다니지 않는 새벽([isBusQuietHour])에는 받지 않고 다시 그리기만 한다 (버스 정보 호출 한도 아끼기).
+     * 위젯의 ↻ 버튼은 새벽에도 받는다.
+     */
+    suspend fun refreshAll(context: Context, now: java.time.LocalTime = java.time.LocalTime.now()) {
         val manager = GlanceAppWidgetManager(context)
         val ids = manager.getGlanceIds(TransitWidget::class.java)
         val routeIds = manager.getGlanceIds(TransitRouteWidget::class.java)
         if (ids.isEmpty() && routeIds.isEmpty()) return
+        if (isBusQuietHour(now)) {
+            updateNow(context)
+            return
+        }
         ids.forEach { id ->
             val config = WidgetConfig.read(getAppWidgetState(context, PreferencesGlanceStateDefinition, id))
             runCatching { refreshBus(context, config) }
@@ -124,6 +132,13 @@ object WidgetUpdater {
         updateNow(context)
     }
 }
+
+/**
+ * 대전 시내버스가 다니지 않는 새벽 1시 30분~4시 59분.
+ * 내장 시간표(bus_timetable.json, 2026-12-04)의 기점 출발은 가장 이른 것이 5:25, 가장 늦은 것이 23:40 이라
+ * 막차가 종점까지 가는 시간을 넉넉히 잡았다.
+ */
+internal fun isBusQuietHour(t: java.time.LocalTime): Boolean = (t.hour == 1 && t.minute >= 30) || t.hour in 2..4
 
 class WidgetTickReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

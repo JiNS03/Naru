@@ -13,7 +13,9 @@ fun busErrorText(e: Throwable?): String = when (e) {
     null -> "연결할 수 없어요"
     is SocketTimeoutException -> "응답이 늦어요. 잠시 뒤 다시 눌러 주세요."
     is UnknownHostException -> "인터넷 연결을 확인해 주세요."
-    is HttpException -> when (e.code()) {
+    is HttpException -> if (e.code() == 503 && isQuotaExceeded(e)) {
+        "오늘 버스 정보 조회가 많아 잠시 쉬고 있어요. 10분쯤 뒤 다시 확인해 주세요."
+    } else when (e.code()) {
         401 -> "앱 인증이 맞지 않아요. 앱을 최신으로 업데이트해 주세요."
         429 -> "요청이 많아요. 잠시 뒤 다시 눌러 주세요."
         502, 503, 504 -> "버스 정보 서버가 응답하지 않아요. 잠시 뒤 다시 눌러 주세요."
@@ -23,3 +25,8 @@ fun busErrorText(e: Throwable?): String = when (e) {
     is IllegalArgumentException, is IllegalStateException -> e.message ?: "버스 정보를 받지 못했어요"
     else -> "버스 정보를 받지 못했어요"
 }
+
+/** 프록시가 원본(공공데이터) 하루 한도 초과로 쉬는 중이라는 답(503 quota_exceeded)인지. 본문은 엿보기만 한다. */
+private fun isQuotaExceeded(e: HttpException): Boolean =
+    runCatching { e.response()?.errorBody()?.source()?.peek()?.readUtf8()?.contains("quota_exceeded") == true }
+        .getOrDefault(false)
