@@ -78,4 +78,5 @@ Windows 에서는 `powershell -ExecutionPolicy Bypass -File tools\set_app_token.
 
 1. `app/build.gradle.kts` 의 `versionCode`, `versionName` 을 올려요.
 2. `./gradlew assembleRelease` 로 만든 APK 를 `naru.apk` 라는 이름으로 GitHub 릴리스에 올리고 SHA-256 을 적어요.
-   README 의 내려받기 단추가 이 파일 이름을 가리켜요.
+   README 의 내려받기 단추와 앱의 새 버전 안내가 이 파일 이름을 가리켜요.
+   태그는 꼭 `v1.2.3` 모양이어야 앱이 새 버전으로 알아봐요.

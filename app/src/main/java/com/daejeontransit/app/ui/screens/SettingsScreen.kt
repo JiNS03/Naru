@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.daejeontransit.app.BuildConfig
 import com.daejeontransit.app.LocalRequestNotifications
 import com.daejeontransit.app.data.FavoriteKind
 import com.daejeontransit.app.data.Settings
@@ -206,12 +207,15 @@ fun SettingsScreen(onOpenWidgetGuide: () -> Unit) {
                 Help("처음 열었을 때 나온 소개를 다시 보여 줘요.")
             }
         }
+        item { Section("앱 버전") { VersionSettings() } }
         item {
             Section("개인정보") {
                 Text(
                     "나루는 회원가입, 광고, 사용 통계 수집이 없어요.\n" +
-                        "• 버스 정보: 정류장·노선 번호만 나루 서버로 보내요. 위치·기기 정보는 보내지 않고, 인터넷 주소는 과도한 호출을 막는 데 1분 동안만 쓰고 저장하지 않아요.\n" +
+                        "• 버스 정보: 정류장·노선 번호만 나루 서버로 보내요. 내 위치·기기 정보는 보내지 않고, 인터넷 주소는 과도한 호출을 막는 데 1분 동안만 쓰고 저장하지 않아요.\n" +
                         "• 길찾기·내 주변: 위치는 휴대폰 안에서만 계산해요.\n" +
+                        "• 장소 검색: 길찾기에서 입력한 장소 이름은 나루 서버를 거쳐 카카오 검색으로 보내요. 저장하지 않아요.\n" +
+                        "• 새 버전 확인: 하루에 한 번 GitHub 에서 최신 버전 번호를 봐요. 보내는 개인정보는 없지만 GitHub 는 인터넷 주소를 알 수 있어요. '앱 버전'에서 끌 수 있어요.\n" +
                         "• 지도: 지도를 그릴 때 카카오 서버가 보이는 지역을 알게 돼요.\n" +
                         "• 즐겨찾기·검색 기록·마지막 위치·버스 출발 기록은 이 휴대폰에만 있고, 앱을 지우면 함께 지워져요.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -267,6 +271,47 @@ private fun <T> Chips(options: List<T>, selected: T, label: (T) -> String, onSel
                 ),
             )
         }
+    }
+}
+
+/** 지금 버전, 새 버전 확인과 알림 켜기/끄기 */
+@Composable
+private fun VersionSettings() {
+    val context = LocalContext.current
+    val app = context.transitApp
+    val scope = rememberCoroutineScope()
+    val available by app.updates.available.collectAsState(initial = null)
+    val on by app.settings.updateNoticeEnabled.collectAsState(initial = true)
+    var status by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    Label("나루 ${BuildConfig.VERSION_NAME}")
+    if (!app.updates.supported) {
+        Help("새 버전은 플레이스토어에서 받아요.")
+        return
+    }
+    val v = available
+    if (v != null) {
+        Help("새 버전 ${v}이 나왔어요. 받은 파일을 열면 즐겨찾기와 위젯을 그대로 두고 설치돼요.")
+        OutlinedButton(onClick = { openDownload(context) }) { Text("새 버전 받기") }
+    } else {
+        OutlinedButton(
+            enabled = !checking,
+            onClick = {
+                scope.launch {
+                    checking = true
+                    status = if (app.updates.check()) "최신 버전을 쓰고 있어요." else "확인하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요."
+                    checking = false
+                }
+            },
+        ) { Text(if (checking) "확인하고 있어요" else "새 버전 확인") }
+        status?.let { Help(it) }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Label("새 버전 알림")
+            Help("하루에 한 번 확인하고, 새 버전이 있으면 즐겨찾기 화면에 알려 줘요.")
+        }
+        Switch(checked = on, onCheckedChange = { scope.launch { app.settings.setUpdateNoticeEnabled(it) } })
     }
 }
 

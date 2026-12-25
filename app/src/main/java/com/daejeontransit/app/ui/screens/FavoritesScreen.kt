@@ -108,6 +108,9 @@ fun FavoritesScreen(
     val guideSeen by app.settings.widgetGuideSeen.collectAsState(initial = true)
     val scope = rememberCoroutineScope()
 
+    val newVersion by app.updates.notice.collectAsState(initial = null)
+    val context = LocalContext.current
+
     var selected by rememberSaveable { mutableStateOf(ALL) }
     var kind by rememberSaveable { mutableStateOf(KIND_ALL) }
     var kindLoaded by rememberSaveable { mutableStateOf(false) }
@@ -201,6 +204,16 @@ fun FavoritesScreen(
             }
         }
         if (isSample) item { NoticeBox("지금은 예시 시간표예요. 실제 시간표로 바꾸는 방법은 README를 보세요.") }
+        newVersion?.let { v ->
+            item(key = "update") {
+                UpdateCard(
+                    version = v,
+                    onDownload = { openDownload(context) },
+                    onDismiss = { scope.launch { app.settings.dismissVersion(v) } },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+        }
         if (!guideSeen && favorites.isNotEmpty() && !editMode) {
             item(key = "widget-guide") {
                 WidgetGuideCard(

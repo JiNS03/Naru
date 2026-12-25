@@ -11,6 +11,7 @@ import android.app.NotificationManager
 import com.kakao.vectormap.KakaoMapSdk
 import com.daejeontransit.app.alarm.LastTrainScheduler
 import com.daejeontransit.app.data.Settings
+import com.daejeontransit.app.data.UpdateChecker
 import com.daejeontransit.app.data.bus.BusNetworkRepository
 import com.daejeontransit.app.data.bus.BusRepository
 import com.daejeontransit.app.data.bus.DepartureLog
@@ -40,6 +41,8 @@ class TransitApp : Application() {
     /** 출발 전 버스가 정류장에 올 예상 시각 계산 */
     val eta by lazy { com.daejeontransit.app.data.bus.BusEta(busNetwork, directions) }
     val settings by lazy { Settings(this) }
+    /** GitHub 릴리스 새 버전 확인 */
+    val updates by lazy { UpdateChecker(this, settings) }
     val lastTrainScheduler by lazy { LastTrainScheduler(this) }
 
     override fun onCreate() {

@@ -211,6 +211,8 @@ private fun AppContent(startRoute: String, deepLink: Intent?, resetTick: Int, on
         ) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    LaunchedEffect(Unit) { context.transitApp.updates.checkDaily() }
+
     // 오래 쉬었다 돌아오면 먼저 첫 화면으로, 그다음 넘어온 요청(위젯 등)을 처리한다 (한 곳에서 순서대로).
     var handledReset by remember { mutableIntStateOf(resetTick) }
     LaunchedEffect(deepLink, resetTick) {
