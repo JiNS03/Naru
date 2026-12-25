@@ -69,6 +69,38 @@ class Settings(private val context: Context) {
         context.dataStore.edit { it[widgetGuideKey] = true }
     }
 
+    private val updateOnKey = booleanPreferencesKey("update_notice_enabled")
+    private val updateAtKey = longPreferencesKey("update_checked_at")
+    private val updateLatestKey = stringPreferencesKey("update_latest")
+    private val updateDismissedKey = stringPreferencesKey("update_dismissed")
+
+    /** 새 버전 알림을 켰는지 (기본 켜짐). 끄면 하루 한 번 확인도 하지 않는다. */
+    val updateNoticeEnabled: Flow<Boolean> = context.dataStore.data.map { it[updateOnKey] ?: true }
+
+    /** 마지막으로 확인한 최신 버전 번호 */
+    val latestVersion: Flow<String?> = context.dataStore.data.map { it[updateLatestKey] }
+
+    /** 알림 카드를 닫은 버전. 더 새 버전이 나오면 다시 알린다. */
+    val dismissedVersion: Flow<String?> = context.dataStore.data.map { it[updateDismissedKey] }
+
+    suspend fun setUpdateNoticeEnabled(on: Boolean) {
+        context.dataStore.edit { it[updateOnKey] = on }
+    }
+
+    suspend fun setLatestVersion(version: String, now: Long) {
+        context.dataStore.edit { it[updateLatestKey] = version; it[updateAtKey] = now }
+    }
+
+    suspend fun dismissVersion(version: String) {
+        context.dataStore.edit { it[updateDismissedKey] = version }
+    }
+
+    /** 알림이 켜져 있고 마지막 확인에서 하루가 지났는지 (시계를 뒤로 돌렸을 때도 다시 확인) */
+    suspend fun updateCheckDue(now: Long): Boolean {
+        val p = context.dataStore.data.first()
+        return (p[updateOnKey] ?: true) && now - (p[updateAtKey] ?: 0L) !in 0 until UPDATE_INTERVAL_MS
+    }
+
     private val defaultStationKey = stringPreferencesKey("subway_default_station")
     private val lastStationKey = stringPreferencesKey("subway_last_station")
 
@@ -212,6 +244,7 @@ class Settings(private val context: Context) {
 
         /** 소수점 셋째 자리(위도 약 110m)로 줄인다 */
         fun coarse(v: Double): Double = Math.round(v * 1000.0) / 1000.0
+        const val UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000L
         const val DEFAULT_LEAD = 30
         const val DEFAULT_RADIUS = 300
         const val MIN_RADIUS = 100
